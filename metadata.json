@@ -1,0 +1,6 @@
+{
+  "name": "FixNow",
+  "description": "Smart Home Repair and Maintenance Service Platform for Electrical and Plumbing Services.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
