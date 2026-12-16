@@ -4,7 +4,10 @@ import {
   AlertCircle,
   Ban,
   BarChart3,
+  Bell,
+  CheckCheck,
   CheckCircle2,
+  ChevronRight,
   ClipboardList,
   Eye,
   History,
@@ -14,6 +17,7 @@ import {
   Search,
   ShieldCheck,
   Star,
+  Trash2,
   Users,
   X,
   XCircle,
@@ -21,29 +25,56 @@ import {
 import { AdminRequestModal } from '../components/AdminRequestModal';
 import { AppShell, NavDestination } from '../components/AppShell';
 import { GpsMapMarkerItem, LiveGpsMap } from '../components/LiveGpsMap';
+import { NotificationPushCard } from '../components/NotificationPushCard';
+import {
+  formatNotificationDateTime,
+  getNotificationVisualStyle,
+} from '../components/notificationVisuals';
 import { ReviewListItem, StarRatingDisplay } from '../components/TechnicianReviewCard';
 import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { formatPKR } from '../data/servicesCatalog';
-import { AdminTab, AdminUser, Technician, VerificationStatus } from '../types/fixnow';
+import {
+  AdminTab,
+  AdminUser,
+  AppNotification,
+  Technician,
+  VerificationStatus,
+} from '../types/fixnow';
 
 const ADMIN_NAV: NavDestination[] = [
   { id: 'overview', label: 'Analytics', icon: BarChart3 },
   { id: 'technicians', label: 'Technicians', icon: Users },
   { id: 'requests', label: 'Requests', icon: ClipboardList },
+  { id: 'notifications', label: 'Alerts', icon: Bell },
   { id: 'actions', label: 'Action Log', icon: History },
 ];
+
+type AdminNotifFilter =
+  | 'all'
+  | 'unread'
+  | 'bookings'
+  | 'registrations'
+  | 'cancellations'
+  | 'problems'
+  | 'system';
 
 export const AdminDashboard: React.FC = () => {
   const {
     currentUser,
     dbState,
+    userNotifications,
+    unreadCount,
     performAdminTechnicianAction,
     undoLastAdminAction,
+    markNotificationRead,
+    markAllNotificationsRead,
+    deleteNotification,
   } = useAuth();
   const admin = currentUser as AdminUser;
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [adminNotifFilter, setAdminNotifFilter] = useState<AdminNotifFilter>('all');
   const [techFilter, setTechFilter] = useState<'all' | VerificationStatus>('all');
   const [techQuery, setTechQuery] = useState('');
   const [requestQuery, setRequestQuery] = useState('');
@@ -238,7 +269,7 @@ export const AdminDashboard: React.FC = () => {
           <button
             type="button"
             onClick={handleUndo}
-            className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/60 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 shrink-0 min-h-[38px]"
+            className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white/85 border border-emerald-300 text-emerald-800 hover:bg-emerald-100/60 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 shrink-0 min-h-[38px]"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
             <span>Undo</span>
@@ -246,6 +277,63 @@ export const AdminDashboard: React.FC = () => {
         )}
       </div>
     ) : null;
+
+  const adminNotificationStats = useMemo(() => {
+    return {
+      bookings: userNotifications.filter((n) => n.eventType === 'admin_new_booking').length,
+      registrations: userNotifications.filter((n) => n.eventType === 'admin_new_technician').length,
+      cancellations: userNotifications.filter((n) => n.eventType === 'admin_booking_cancelled').length,
+      problems: userNotifications.filter((n) => n.eventType === 'admin_reported_problem').length,
+      system: userNotifications.filter(
+        (n) => n.eventType === 'admin_system_event' || n.category === 'system'
+      ).length,
+    };
+  }, [userNotifications]);
+
+  const filteredAdminNotifications = useMemo(() => {
+    switch (adminNotifFilter) {
+      case 'unread':
+        return userNotifications.filter((n) => !n.read);
+      case 'bookings':
+        return userNotifications.filter((n) => n.eventType === 'admin_new_booking');
+      case 'registrations':
+        return userNotifications.filter((n) => n.eventType === 'admin_new_technician');
+      case 'cancellations':
+        return userNotifications.filter((n) => n.eventType === 'admin_booking_cancelled');
+      case 'problems':
+        return userNotifications.filter((n) => n.eventType === 'admin_reported_problem');
+      case 'system':
+        return userNotifications.filter(
+          (n) => n.eventType === 'admin_system_event' || n.category === 'system'
+        );
+      default:
+        return userNotifications;
+    }
+  }, [adminNotifFilter, userNotifications]);
+
+  const handleOpenAdminNotification = (item: AppNotification) => {
+    markNotificationRead(item.id);
+    if (
+      item.actionRoute === 'admin_technicians' ||
+      item.eventType === 'admin_new_technician'
+    ) {
+      setActiveTab('technicians');
+      if (item.eventType === 'admin_new_technician') {
+        setTechFilter('pending');
+      }
+      return;
+    }
+    if (item.actionRoute === 'admin_actions') {
+      setActiveTab('actions');
+      return;
+    }
+    if (item.requestId) {
+      setActiveTab('requests');
+      setSelectedRequestId(item.requestId);
+      return;
+    }
+    setActiveTab('requests');
+  };
 
   return (
     <AppShell
@@ -258,20 +346,22 @@ export const AdminDashboard: React.FC = () => {
         setActiveTab('technicians');
         setTechFilter(pendingCount > 0 ? 'pending' : 'all');
       }}
+      onOpenNotificationsPage={() => setActiveTab('notifications')}
+      onSelectNotification={handleOpenAdminNotification}
     >
       {activeTab === 'overview' && (
         <div className="space-y-8">
-          <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 px-0.5">
             <div>
-              <p className="text-xs font-medium text-emerald-700">
+              <p className="text-xs font-medium text-[#16803C]">
                 {admin.department} · {admin.fullName}
               </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36] mt-1">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20] mt-1">
                 FixNow Pakistan Analytics
               </h1>
             </div>
-            <p className="text-xs text-slate-500 tabular-nums">
-              Recorded Completed Volume: <span className="font-bold text-slate-900">{formatPKR(completedRevenue)}</span>
+            <p className="text-xs text-slate-600 tabular-nums">
+              Recorded Completed Volume: <span className="font-bold text-[#0D3B20]">{formatPKR(completedRevenue)}</span>
             </p>
           </section>
 
@@ -279,20 +369,20 @@ export const AdminDashboard: React.FC = () => {
 
           {/* 8-Metric System Analytics Grid */}
           <section className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs text-slate-500">Total Customers</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs text-slate-600">Total Customers</p>
               <p className="font-display text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                 {customers.length}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs text-slate-500">Total Technicians</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs text-slate-600">Total Technicians</p>
               <p className="font-display text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                 {technicians.length}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs text-slate-500">Verified Technicians</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs text-slate-600">Verified Technicians</p>
               <p className="font-display text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
                 {verifiedCount}
               </p>
@@ -303,42 +393,120 @@ export const AdminDashboard: React.FC = () => {
                 setActiveTab('technicians');
                 setTechFilter('pending');
               }}
-              className="text-left bg-white rounded-2xl border border-slate-200 hover:border-amber-400 p-5 transition-colors"
+              className="text-left fixnow-glass-card rounded-2xl hover:border-amber-400 p-5 transition-colors"
             >
-              <p className="text-xs text-slate-500">Pending Verifications</p>
+              <p className="text-xs text-slate-600">Pending Verifications</p>
               <p className="font-display text-2xl font-bold text-amber-600 mt-1 tabular-nums">
                 {pendingCount}
               </p>
             </button>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs text-slate-500">Total Requests</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs text-slate-600">Total Requests</p>
               <p className="font-display text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                 {dbState.requests.length}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs text-slate-500">Active Requests</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs text-slate-600">Active Requests</p>
               <p className="font-display text-2xl font-bold text-[#0B1B36] mt-1 tabular-nums">
                 {activeRequests.length}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs text-slate-500">Completed Requests</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs text-slate-600">Completed Requests</p>
               <p className="font-display text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
                 {completedRequests.length}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs text-slate-500">Urgent Requests</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs text-slate-600">Urgent Requests</p>
               <p className="font-display text-2xl font-bold text-rose-700 mt-1 tabular-nums">
                 {urgentRequests.length}
               </p>
             </div>
           </section>
 
+          {/* Live System & Operational Alerts Overview */}
+          <section className="fixnow-glass-card rounded-2xl p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900 inline-flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#16803C]" />
+                  <span>Live System &amp; Operations Alerts</span>
+                  {unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#16803C] text-white tabular-nums">
+                      {unreadCount} new
+                    </span>
+                  )}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  New bookings, technician registrations, cancellations, reported issues &amp; system audits.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('notifications')}
+                className="text-xs font-semibold text-[#16803C] hover:underline self-start sm:self-auto inline-flex items-center gap-1"
+              >
+                <span>Open Notifications Overview ({userNotifications.length})</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {userNotifications.length === 0 ? (
+              <p className="text-xs text-slate-500 py-3">
+                No administrative alerts recorded yet. Real operational events will appear here automatically.
+              </p>
+            ) : (
+              <div className="divide-y divide-emerald-950/10">
+                {userNotifications.slice(0, 4).map((item) => {
+                  const visual = getNotificationVisualStyle(item);
+                  const Icon = visual.icon;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`py-3 px-2 -mx-2 rounded-xl flex items-start justify-between gap-3 ${
+                        item.read ? '' : 'bg-[#DCFCE7]/55'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAdminNotification(item)}
+                        className="flex-1 flex items-start gap-3 text-left min-w-0"
+                      >
+                        <div
+                          className={`w-9 h-9 rounded-xl ${visual.iconBgClass} ${visual.iconTextClass} flex items-center justify-center shrink-0 mt-0.5`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {!item.read && (
+                              <span className="w-2 h-2 rounded-full bg-[#16803C] shrink-0" />
+                            )}
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900">
+                              {item.title}
+                            </p>
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#16803C] border border-[#DCEFE6]">
+                              {visual.categoryLabel}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{item.message}</p>
+                        </div>
+                      </button>
+                      <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
+                        {formatNotificationDateTime(item.createdAt)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* Visual Distribution & Pending Review Queue */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
+            <div className="lg:col-span-6 fixnow-glass-card rounded-2xl p-6 space-y-5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900">
                   Home Service Demand
@@ -361,11 +529,11 @@ export const AdminDashboard: React.FC = () => {
                     <div key={cat.id}>
                       <div className="flex items-center justify-between text-xs mb-1.5">
                         <span className="font-semibold text-slate-800">{cat.label}</span>
-                        <span className="text-slate-500 tabular-nums">
+                        <span className="text-slate-600 tabular-nums">
                           {count} requests ({pct}%)
                         </span>
                       </div>
-                      <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                      <div className="w-full h-2.5 rounded-full bg-white/60 overflow-hidden">
                         <div className={`h-full ${cat.color} rounded-full`} style={{ width: `${pct}%` }} />
                       </div>
                     </div>
@@ -374,7 +542,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <div className="lg:col-span-6 fixnow-glass-card rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900">
                   Pending Verification Queue
@@ -393,7 +561,7 @@ export const AdminDashboard: React.FC = () => {
                   All technician applications have been reviewed.
                 </p>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-emerald-950/10">
                   {technicians
                     .filter((t) => t.verificationStatus === 'pending')
                     .map((tech) => (
@@ -419,7 +587,7 @@ export const AdminDashboard: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setInspectingTechnicianId(tech.id)}
-                            className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
+                            className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white text-[#0D3B20] hover:bg-[#DCFCE7] text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
                           >
                             <Eye className="w-3.5 h-3.5 shrink-0" />
                             <span>Inspect</span>
@@ -434,7 +602,7 @@ export const AdminDashboard: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleTechAction(tech.id, 'verify_technician')}
-                            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center min-h-[40px]"
+                            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center min-h-[40px] transition-colors"
                           >
                             Verify
                           </button>
@@ -447,7 +615,7 @@ export const AdminDashboard: React.FC = () => {
           </section>
 
           {/* Live Incoming Customer Service Requests */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+          <section className="fixnow-glass-card rounded-2xl p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900 inline-flex items-center gap-2">
@@ -472,7 +640,7 @@ export const AdminDashboard: React.FC = () => {
                 No customer service requests submitted yet. New requests will appear here immediately.
               </p>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-emerald-950/10">
                 {dbState.requests.slice(0, 5).map((req) => {
                   const reqCustomer = customers.find((c) => c.id === req.customerId);
                   return (
@@ -528,7 +696,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSelectedRequestId(req.id)}
-                          className="px-3.5 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
+                          className="px-3.5 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white text-[#0D3B20] hover:bg-[#DCFCE7] text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
                         >
                           <Eye className="w-3.5 h-3.5 shrink-0" />
                           <span>Inspect</span>
@@ -542,7 +710,7 @@ export const AdminDashboard: React.FC = () => {
           </section>
 
           {/* Live Dispatch GPS Overview */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+          <section className="fixnow-glass-card rounded-2xl p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900 inline-flex items-center gap-2">
@@ -586,12 +754,12 @@ export const AdminDashboard: React.FC = () => {
 
       {activeTab === 'technicians' && (
         <div className="space-y-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-0.5">
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36]">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
                 Technician Verification & Directory
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1">
+              <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
                 Verify credentials, reject unqualified applicants, suspend accounts, or reactivate technicians.
               </p>
             </div>
@@ -604,11 +772,11 @@ export const AdminDashboard: React.FC = () => {
                   value={techQuery}
                   onChange={(e) => setTechQuery(e.target.value)}
                   placeholder="Search technician..."
-                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-white border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-full sm:w-auto">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 fixnow-glass-card rounded-xl w-full sm:w-auto">
                 {(['all', 'pending', 'verified', 'suspended', 'rejected'] as const).map((tab) => {
                   const count =
                     tab === 'all'
@@ -621,8 +789,8 @@ export const AdminDashboard: React.FC = () => {
                       onClick={() => setTechFilter(tab)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors min-h-[38px] inline-flex items-center justify-center text-center tabular-nums ${
                         techFilter === tab
-                          ? 'bg-white text-[#0B1B36] shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-[#16803C] text-white shadow-xs'
+                          : 'text-[#143321] hover:bg-[#DCFCE7]/60'
                       }`}
                     >
                       {tab} ({count})
@@ -637,7 +805,7 @@ export const AdminDashboard: React.FC = () => {
 
           {/* Optional Reason Prompt Bar for Reject / Suspend */}
           {reasonTarget && (
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-300 space-y-3">
+            <div className="p-4 rounded-2xl fixnow-glass-card space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-bold text-[#0B1B36]">
                   {reasonTarget.actionType === 'reject_technician'
@@ -658,7 +826,7 @@ export const AdminDashboard: React.FC = () => {
                   value={actionReason}
                   onChange={(e) => setActionReason(e.target.value)}
                   placeholder="Enter reason for audit log & technician notification (optional)"
-                  className="flex-1 h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  className="flex-1 h-10 px-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
                 <button
                   type="button"
@@ -673,10 +841,10 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <div className="fixnow-glass-card rounded-2xl overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                <tr className="border-b border-emerald-950/15 text-xs font-semibold text-slate-600">
                   <th className="py-3.5 px-5">Technician</th>
                   <th className="py-3.5 px-5">Skills & Rate</th>
                   <th className="py-3.5 px-5">Area</th>
@@ -685,7 +853,7 @@ export const AdminDashboard: React.FC = () => {
                   <th className="py-3.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-emerald-950/10 text-sm">
                 {filteredTechnicians.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 px-5 text-center text-xs text-slate-500">
@@ -694,7 +862,7 @@ export const AdminDashboard: React.FC = () => {
                   </tr>
                 ) : (
                   filteredTechnicians.map((tech) => (
-                    <tr key={tech.id} className="hover:bg-slate-50/70">
+                    <tr key={tech.id} className="hover:bg-white/40">
                       <td className="py-3.5 px-5">
                         <div className="flex items-center gap-3">
                           <UserAvatar
@@ -753,7 +921,7 @@ export const AdminDashboard: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setInspectingTechnicianId(tech.id)}
-                            className="px-3 py-1.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
+                            className="px-3 py-1.5 rounded-xl border-[1.5px] border-[#16803C] bg-white text-[#0D3B20] hover:bg-[#DCFCE7] text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
                           >
                             <Eye className="w-3.5 h-3.5 shrink-0" />
                             <span>Inspect</span>
@@ -763,7 +931,7 @@ export const AdminDashboard: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => handleTechAction(tech.id, 'verify_technician')}
-                                className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
+                                className="px-3 py-1.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[38px] transition-colors"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                 <span>Verify</span>
@@ -809,7 +977,7 @@ export const AdminDashboard: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleTechAction(tech.id, 'reactivate_technician')}
-                              className="px-3 py-1.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
+                              className="px-3 py-1.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
                             >
                               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                               <span>Reactivate</span>
@@ -828,12 +996,12 @@ export const AdminDashboard: React.FC = () => {
 
       {activeTab === 'requests' && (
         <div className="space-y-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-0.5">
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36]">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
                 Service Request Monitor
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1">
+              <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
                 Search, filter, and inspect every residential service request, estimate, and timeline.
               </p>
             </div>
@@ -846,11 +1014,11 @@ export const AdminDashboard: React.FC = () => {
                   value={requestQuery}
                   onChange={(e) => setRequestQuery(e.target.value)}
                   placeholder="Search ID, problem, area..."
-                  className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-10 pl-10 pr-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-full sm:w-auto">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 fixnow-glass-card rounded-xl w-full sm:w-auto">
                 {(['all', 'active', 'urgent', 'completed', 'cancelled'] as const).map((tab) => (
                   <button
                     key={tab}
@@ -858,8 +1026,8 @@ export const AdminDashboard: React.FC = () => {
                     onClick={() => setRequestStatusFilter(tab)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors min-h-[38px] inline-flex items-center justify-center text-center ${
                       requestStatusFilter === tab
-                        ? 'bg-white text-[#0B1B36] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#16803C] text-white shadow-xs'
+                        : 'text-[#143321] hover:bg-[#DCFCE7]/60'
                     }`}
                   >
                     {tab}
@@ -869,10 +1037,10 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <div className="fixnow-glass-card rounded-2xl overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                <tr className="border-b border-emerald-950/15 text-xs font-semibold text-slate-600">
                   <th className="py-3.5 px-5">Request ID</th>
                   <th className="py-3.5 px-5">Problem</th>
                   <th className="py-3.5 px-5">Customer</th>
@@ -883,7 +1051,7 @@ export const AdminDashboard: React.FC = () => {
                   <th className="py-3.5 px-5 text-right">Inspect</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-emerald-950/10 text-sm">
                 {filteredRequests.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-8 px-5 text-center text-xs text-slate-500">
@@ -892,7 +1060,7 @@ export const AdminDashboard: React.FC = () => {
                   </tr>
                 ) : (
                   filteredRequests.map((req) => (
-                    <tr key={req.id} className="hover:bg-slate-50/70">
+                    <tr key={req.id} className="hover:bg-white/40">
                       <td className="py-3.5 px-5 font-mono text-xs font-semibold text-slate-800">
                         {req.id}
                       </td>
@@ -927,7 +1095,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSelectedRequestId(req.id)}
-                          className="px-3 py-1.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
+                          className="px-3 py-1.5 rounded-xl border-[1.5px] border-[#16803C] bg-white text-[#0D3B20] hover:bg-[#DCFCE7] text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
                         >
                           <Eye className="w-3.5 h-3.5 shrink-0" />
                           <span>Inspect</span>
@@ -942,14 +1110,195 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'notifications' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-0.5">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
+                  Notifications Overview
+                </h1>
+                {unreadCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#16803C] text-white tabular-nums">
+                    {unreadCount} unread
+                  </span>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                Real-time operational feed for new bookings, technician registrations, cancellations, reported problems &amp; system events.
+              </p>
+            </div>
+
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllNotificationsRead}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#ECFDF3] hover:bg-[#d8efe4] text-[#16803C] text-xs font-semibold inline-flex items-center justify-center gap-1.5 min-h-[42px] shrink-0"
+              >
+                <CheckCheck className="w-4 h-4 shrink-0" />
+                <span>Mark all read</span>
+              </button>
+            )}
+          </div>
+
+          <NotificationPushCard />
+
+          {/* Operational Category Counters */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {(
+              [
+                { id: 'bookings', label: 'New Bookings', count: adminNotificationStats.bookings },
+                { id: 'registrations', label: 'New Technicians', count: adminNotificationStats.registrations },
+                { id: 'cancellations', label: 'Cancellations', count: adminNotificationStats.cancellations },
+                { id: 'problems', label: 'Reported Problems', count: adminNotificationStats.problems },
+                { id: 'system', label: 'System Events', count: adminNotificationStats.system },
+              ] as Array<{ id: AdminNotifFilter; label: string; count: number }>
+            ).map((card) => (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => setAdminNotifFilter(card.id)}
+                className={`text-left rounded-2xl p-3.5 transition-colors ${
+                  adminNotifFilter === card.id
+                    ? 'fixnow-mint-glass border-[#16803C]'
+                    : 'fixnow-glass-card hover:border-[#16803C]/45'
+                }`}
+              >
+                <p className="text-[11px] font-medium text-slate-600">{card.label}</p>
+                <p className="font-display text-xl font-bold text-[#0B1B36] mt-0.5 tabular-nums">
+                  {card.count}
+                </p>
+              </button>
+            ))}
+          </div>
+
+          {/* Filter Pills */}
+          <div className="flex flex-wrap gap-1.5 fixnow-glass-card p-1.5 rounded-2xl">
+            {(
+              [
+                { id: 'all', label: `All (${userNotifications.length})` },
+                { id: 'unread', label: `Unread (${unreadCount})` },
+                { id: 'bookings', label: 'New Bookings' },
+                { id: 'registrations', label: 'Registrations' },
+                { id: 'cancellations', label: 'Cancellations' },
+                { id: 'problems', label: 'Reported Problems' },
+                { id: 'system', label: 'System Events' },
+              ] as Array<{ id: AdminNotifFilter; label: string }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setAdminNotifFilter(tab.id)}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                  adminNotifFilter === tab.id
+                    ? 'bg-[#16803C] text-white'
+                    : 'text-slate-600 hover:bg-[#ECFDF3]/70 hover:text-[#143321]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredAdminNotifications.length === 0 ? (
+            <div className="fixnow-glass-card rounded-2xl p-10 text-center">
+              <Bell className="w-8 h-8 text-slate-400 mx-auto" />
+              <p className="text-sm font-semibold text-slate-800 mt-3">No alerts in this filter</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Operational events from live bookings, registrations, cancellations, and reported issues appear here automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredAdminNotifications.map((item) => {
+                const visual = getNotificationVisualStyle(item);
+                const Icon = visual.icon;
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-2xl transition-colors ${
+                      item.read
+                        ? 'fixnow-glass-card'
+                        : 'fixnow-mint-glass border-[#22B14C]/45'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 p-4">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAdminNotification(item)}
+                        className="flex-1 flex items-start gap-3 text-left min-w-0"
+                      >
+                        <div
+                          className={`w-10 h-10 rounded-xl ${visual.iconBgClass} ${visual.iconTextClass} flex items-center justify-center shrink-0 mt-0.5`}
+                        >
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {!item.read && (
+                              <span className="w-2 h-2 rounded-full bg-[#16803C] shrink-0" />
+                            )}
+                            <p className="text-sm font-bold text-[#0B1B36]">{item.title}</p>
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#16803C] border border-[#DCEFE6]">
+                              {visual.categoryLabel}
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-[13px] text-slate-600 mt-1 leading-relaxed">
+                            {item.message}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
+                            <span className="text-[11px] text-slate-400 tabular-nums">
+                              {formatNotificationDateTime(item.createdAt)}
+                            </span>
+                            {item.requestId && (
+                              <span className="text-[11px] font-semibold text-[#16803C]">
+                                Ref: #{item.requestId}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#16803C]">
+                              <span>Inspect</span>
+                              <ChevronRight className="w-3 h-3" />
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        {!item.read && (
+                          <button
+                            type="button"
+                            onClick={() => markNotificationRead(item.id)}
+                            className="text-[11px] font-semibold text-[#16803C] hover:underline px-1.5 py-0.5"
+                          >
+                            Mark read
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => deleteNotification(item.id)}
+                          aria-label={`Delete alert ${item.title}`}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'actions' && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-0.5">
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36]">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
                 Administrative Action Log
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1">
+              <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
                 Chronological audit trail of verification, rejection, suspension, and reactivation actions with one-click Undo.
               </p>
             </div>
@@ -958,7 +1307,7 @@ export const AdminDashboard: React.FC = () => {
               type="button"
               disabled={!topUndoableAction}
               onClick={handleUndo}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-2 min-h-[44px]"
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 min-h-[44px]"
             >
               <RotateCcw className="w-4 h-4 shrink-0" />
               <span>
@@ -971,7 +1320,7 @@ export const AdminDashboard: React.FC = () => {
 
           {renderFeedbackBanner()}
 
-          <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+          <div className="fixnow-glass-card rounded-2xl divide-y divide-emerald-950/10">
             {dbState.adminActions.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
                 No administrative actions recorded yet.
@@ -983,7 +1332,7 @@ export const AdminDashboard: React.FC = () => {
                   <div
                     key={act.id}
                     className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      act.undone ? 'bg-slate-50/70 opacity-70' : ''
+                      act.undone ? 'bg-white/25 opacity-75' : ''
                     }`}
                   >
                     <div>
@@ -1174,7 +1523,7 @@ export const AdminDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setInspectingTechnicianId(null)}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl border-[1.5px] border-[#16803C] bg-white text-[#0D3B20] hover:bg-[#DCFCE7] text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
               >
                 Close
               </button>
@@ -1205,7 +1554,7 @@ export const AdminDashboard: React.FC = () => {
                         handleTechAction(inspectingTechnician.id, 'verify_technician');
                         setInspectingTechnicianId(null);
                       }}
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[44px]"
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[44px] transition-colors"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>Verify Technician</span>
@@ -1241,7 +1590,7 @@ export const AdminDashboard: React.FC = () => {
                       handleTechAction(inspectingTechnician.id, 'reactivate_technician');
                       setInspectingTechnicianId(null);
                     }}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[44px]"
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[44px]"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" />
                     <span>Reactivate</span>

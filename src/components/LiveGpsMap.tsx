@@ -329,7 +329,7 @@ const LiveGpsMapInner: React.FC<LiveGpsMapProps> = ({
                 <button
                   type="button"
                   onClick={selectedMarker.onAction}
-                  className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-[#0B1B36] text-white text-[11px] font-semibold"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-[#16803C] hover:bg-[#11662F] text-white text-[11px] font-bold"
                 >
                   {selectedMarker.actionLabel}
                 </button>

@@ -11,6 +11,9 @@ import {
   JobAssignment,
   MapsGroundingInsight,
   MatchingCandidate,
+  NotificationActionRoute,
+  NotificationCategory,
+  NotificationEventType,
   PreferredSchedule,
   RequestStatus,
   ServiceCategoryId,
@@ -29,6 +32,14 @@ import {
   NEARBY_OFFER_RADIUS_KM,
   scoreFromDistanceKm,
 } from '../utils/geo';
+import { rankTechniciansWithMinHeap } from '../routing/technicianMatcher';
+import {
+  deleteRtdbNotification,
+  markAllRtdbNotificationsRead,
+  markRtdbNotificationRead,
+  publishNotificationRecord,
+} from './firebaseRealtime';
+import { triggerForegroundBrowserAlert } from './pushNotifications';
 
 export const STORAGE_KEY = 'fixnow_pk_live_store_v1';
 export const SESSION_USER_KEY = 'fixnow_tab_active_user_id';
@@ -221,6 +232,77 @@ class FixNowStorageRepository {
     broadcastRealtimeUpdate();
   }
 
+  private pushNotification(
+    state: FixNowDatabaseState,
+    payload: {
+      userId: string;
+      targetRole: UserRole;
+      title: string;
+      message: string;
+      type: 'info' | 'success' | 'warning';
+      category: NotificationCategory;
+      eventType: NotificationEventType;
+      requestId?: string;
+      assignmentId?: string;
+      actionRoute?: NotificationActionRoute;
+      dedupeKey?: string;
+      createdAt?: string;
+    }
+  ): AppNotification | null {
+    const nowIso = payload.createdAt || new Date().toISOString();
+    const nowMs = Date.parse(nowIso) || Date.now();
+
+    if (
+      payload.dedupeKey &&
+      state.notifications.some(
+        (n) => n.userId === payload.userId && n.dedupeKey === payload.dedupeKey
+      )
+    ) {
+      return null;
+    }
+
+    const recentNearDuplicate = state.notifications.find(
+      (n) =>
+        n.userId === payload.userId &&
+        n.eventType === payload.eventType &&
+        n.requestId === payload.requestId &&
+        n.title === payload.title &&
+        Math.abs(nowMs - (Date.parse(n.createdAt) || 0)) < 4000
+    );
+    if (recentNearDuplicate) {
+      return null;
+    }
+
+    const created: AppNotification = {
+      id: `NOTIF-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      userId: payload.userId,
+      targetRole: payload.targetRole,
+      title: payload.title,
+      message: payload.message,
+      type: payload.type,
+      category: payload.category,
+      eventType: payload.eventType,
+      requestId: payload.requestId,
+      assignmentId: payload.assignmentId,
+      actionRoute: payload.actionRoute,
+      dedupeKey: payload.dedupeKey,
+      read: false,
+      createdAt: nowIso,
+    };
+
+    state.notifications.unshift(created);
+    if (state.notifications.length > 500) {
+      state.notifications = state.notifications.slice(0, 500);
+    }
+
+    if (typeof window !== 'undefined') {
+      void publishNotificationRecord(created);
+      triggerForegroundBrowserAlert(created);
+    }
+
+    return created;
+  }
+
   public getSnapshot(): FixNowDatabaseState {
     return this.loadState();
   }
@@ -388,25 +470,31 @@ class FixNowStorageRepository {
     };
 
     state.users.push(newTech);
-    state.notifications.unshift({
-      id: `NOTIF-${Date.now()}`,
+    this.pushNotification(state, {
       userId: newTech.id,
+      targetRole: 'technician',
       title: 'CNIC & Profile Verification Pending',
       message: `Your CNIC (${formattedCnic}) and profile are queued for Administrator review before receiving job offers.`,
       type: 'warning',
-      read: false,
+      category: 'registration',
+      eventType: 'verification_status_updated',
+      actionRoute: 'tech_profile',
+      dedupeKey: `tech-reg-pending:${newTech.id}`,
       createdAt: now,
     });
 
     const admins = state.users.filter((u) => u.role === 'admin');
     admins.forEach((adm) => {
-      state.notifications.unshift({
-        id: `NOTIF-ADM-${Date.now()}-${adm.id}`,
+      this.pushNotification(state, {
         userId: adm.id,
-        title: 'New Technician Verification Request',
+        targetRole: 'admin',
+        title: 'New Technician Registration',
         message: `${newTech.fullName} (CNIC ${formattedCnic}) registered for ${newTech.categories.join(' & ')} in ${newTech.area}.`,
         type: 'info',
-        read: false,
+        category: 'registration',
+        eventType: 'admin_new_technician',
+        actionRoute: 'admin_technicians',
+        dedupeKey: `admin-new-tech:${newTech.id}:${adm.id}`,
         createdAt: now,
       });
     });
@@ -464,24 +552,30 @@ class FixNowStorageRepository {
       (u): u is Technician => u.role === 'technician' && u.verificationStatus === 'pending'
     );
     pendingTechs.forEach((tech) => {
-      state.notifications.unshift({
-        id: `NOTIF-PEND-${Date.now()}-${tech.id}`,
+      this.pushNotification(state, {
         userId: newAdmin.id,
+        targetRole: 'admin',
         title: 'Technician Awaiting Review',
         message: `${tech.fullName} (${tech.area}) is waiting for CNIC and skill verification.`,
         type: 'warning',
-        read: false,
+        category: 'registration',
+        eventType: 'admin_new_technician',
+        actionRoute: 'admin_technicians',
+        dedupeKey: `admin-pend-tech:${tech.id}:${newAdmin.id}`,
         createdAt: now,
       });
     });
 
-    state.notifications.unshift({
-      id: `NOTIF-ADM-INIT-${Date.now()}`,
+    this.pushNotification(state, {
       userId: newAdmin.id,
+      targetRole: 'admin',
       title: 'Administrator Workspace Active',
-      message: 'You can now verify technicians, inspect active requests, and manage dispatch trust.',
+      message: 'You can now verify technicians, inspect active requests, and monitor system alerts.',
       type: 'success',
-      read: false,
+      category: 'system',
+      eventType: 'admin_system_event',
+      actionRoute: 'admin_actions',
+      dedupeKey: `admin-init:${newAdmin.id}`,
       createdAt: now,
     });
 
@@ -593,13 +687,15 @@ class FixNowStorageRepository {
         state.users
           .filter((u) => u.role === 'admin')
           .forEach((adm) => {
-            state.notifications.unshift({
-              id: `NOTIF-ADM-CNIC-${Date.now()}-${adm.id}`,
+            this.pushNotification(state, {
               userId: adm.id,
+              targetRole: 'admin',
               title: 'Technician CNIC Updated — Review Required',
               message: `${updatedTech.fullName} updated CNIC details (${nextCnic}) and requires verification.`,
               type: 'warning',
-              read: false,
+              category: 'registration',
+              eventType: 'admin_new_technician',
+              actionRoute: 'admin_technicians',
               createdAt: now,
             });
           });
@@ -783,24 +879,28 @@ class FixNowStorageRepository {
     state.users
       .filter((u) => u.role === 'admin')
       .forEach((adm) => {
-        state.notifications.unshift({
-          id: `NOTIF-ADM-VER-${Date.now()}-${adm.id}`,
+        this.pushNotification(state, {
           userId: adm.id,
+          targetRole: 'admin',
           title: 'Technician CNIC Verification Request',
           message: `${updatedTech.fullName} submitted CNIC ${formattedCnic} (${updatedTech.area}) for admin approval.`,
           type: 'warning',
-          read: false,
+          category: 'registration',
+          eventType: 'admin_new_technician',
+          actionRoute: 'admin_technicians',
           createdAt: now,
         });
       });
 
-    state.notifications.unshift({
-      id: `NOTIF-TECH-VER-${Date.now()}`,
+    this.pushNotification(state, {
       userId: updatedTech.id,
+      targetRole: 'technician',
       title: 'Verification Request Sent',
       message: `Your CNIC (${formattedCnic}) verification request has been sent to the Admin Dashboard.`,
       type: 'info',
-      read: false,
+      category: 'registration',
+      eventType: 'verification_status_updated',
+      actionRoute: 'tech_profile',
       createdAt: now,
     });
 
@@ -849,20 +949,208 @@ class FixNowStorageRepository {
     return { user: updatedUser };
   }
 
-  public markNotificationRead(notificationId: string): void {
+  public markNotificationRead(notificationId: string, userId?: string): void {
     const state = this.loadState();
-    state.notifications = state.notifications.map((n) =>
-      n.id === notificationId ? { ...n, read: true } : n
-    );
+    let matchedUserId = userId;
+    state.notifications = state.notifications.map((n) => {
+      if (n.id === notificationId && (!userId || n.userId === userId)) {
+        matchedUserId = n.userId;
+        return { ...n, read: true };
+      }
+      return n;
+    });
     this.saveState(state);
+    if (matchedUserId && typeof window !== 'undefined') {
+      void markRtdbNotificationRead(matchedUserId, notificationId);
+    }
   }
 
   public markAllNotificationsRead(userId: string): void {
     const state = this.loadState();
-    state.notifications = state.notifications.map((n) =>
-      n.userId === userId ? { ...n, read: true } : n
-    );
+    const targetIds: string[] = [];
+    state.notifications = state.notifications.map((n) => {
+      if (n.userId === userId && !n.read) {
+        targetIds.push(n.id);
+        return { ...n, read: true };
+      }
+      return n;
+    });
     this.saveState(state);
+    if (typeof window !== 'undefined') {
+      void markAllRtdbNotificationsRead(userId, targetIds);
+    }
+  }
+
+  public deleteNotification(notificationId: string, userId: string): void {
+    const state = this.loadState();
+    const before = state.notifications.length;
+    state.notifications = state.notifications.filter(
+      (n) => !(n.id === notificationId && n.userId === userId)
+    );
+    if (state.notifications.length !== before) {
+      this.saveState(state);
+      if (typeof window !== 'undefined') {
+        void deleteRtdbNotification(userId, notificationId);
+      }
+    }
+  }
+
+  public mergeExternalNotifications(userId: string, externalItems: AppNotification[]): boolean {
+    if (!userId || !Array.isArray(externalItems) || externalItems.length === 0) {
+      return false;
+    }
+    const state = this.loadState();
+    let changed = false;
+    const existingIds = new Set(state.notifications.map((n) => n.id));
+    const existingDedupes = new Set(
+      state.notifications
+        .filter((n) => n.userId === userId && n.dedupeKey)
+        .map((n) => n.dedupeKey as string)
+    );
+
+    externalItems.forEach((item) => {
+      if (item.userId !== userId) return;
+      if (existingIds.has(item.id)) return;
+      if (item.dedupeKey && existingDedupes.has(item.dedupeKey)) return;
+      state.notifications.push(item);
+      existingIds.add(item.id);
+      if (item.dedupeKey) existingDedupes.add(item.dedupeKey);
+      changed = true;
+    });
+
+    if (changed) {
+      state.notifications.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      this.saveState(state);
+    }
+    return changed;
+  }
+
+  public emitTechnicianApproachingNotification(
+    requestId: string,
+    distanceMeters: number
+  ): AppNotification | null {
+    const state = this.loadState();
+    const req = state.requests.find((r) => r.id === requestId);
+    if (!req || req.status !== 'travelling' || !req.assignedTechnicianId) {
+      return null;
+    }
+    const formattedDist =
+      distanceMeters < 1000
+        ? `${Math.max(25, Math.round(distanceMeters))} m`
+        : formatDistanceKm(distanceMeters / 1000);
+
+    const emitted = this.pushNotification(state, {
+      userId: req.customerId,
+      targetRole: 'customer',
+      title: 'Technician Approaching Your Location',
+      message: `${req.assignedTechnicianName || 'Your technician'} is about ${formattedDist} away for ${req.problemName} (${req.id}).`,
+      type: 'info',
+      category: 'tracking',
+      eventType: 'technician_approaching',
+      requestId: req.id,
+      actionRoute: 'track_technician',
+      dedupeKey: `approaching:${req.id}`,
+    });
+
+    if (emitted) {
+      this.saveState(state);
+    }
+    return emitted;
+  }
+
+  public checkAndEmitAppointmentReminders(technicianId: string): AppNotification[] {
+    const state = this.loadState();
+    const tech = state.users.find(
+      (u): u is Technician => u.id === technicianId && u.role === 'technician'
+    );
+    if (!tech) return [];
+
+    const now = new Date();
+    const todayIso = now.toISOString().slice(0, 10);
+    const createdReminders: AppNotification[] = [];
+
+    const activeTechJobs = state.requests.filter(
+      (r) =>
+        r.assignedTechnicianId === technicianId &&
+        (r.status === 'assigned' || r.status === 'travelling')
+    );
+
+    activeTechJobs.forEach((job) => {
+      const scheduledToday = job.preferredSchedule?.date === todayIso;
+      const ageMinutes = (now.getTime() - Date.parse(job.updatedAt)) / 60000;
+      const shouldRemind =
+        job.status === 'assigned' &&
+        (scheduledToday || job.urgency === 'urgent' || ageMinutes >= 15);
+
+      if (!shouldRemind) return;
+
+      const slotText = job.preferredSchedule?.timeSlot
+        ? ` (${job.preferredSchedule.timeSlot})`
+        : '';
+      const notif = this.pushNotification(state, {
+        userId: technicianId,
+        targetRole: 'technician',
+        title: 'Upcoming Appointment Reminder',
+        message: `${job.problemName} for ${job.customerName} in ${job.area}${slotText} (${job.id}) is waiting for departure.`,
+        type: 'warning',
+        category: 'reminder',
+        eventType: 'appointment_reminder',
+        requestId: job.id,
+        actionRoute: 'tech_active_job',
+        dedupeKey: `appt-reminder:${job.id}:${todayIso}`,
+      });
+      if (notif) createdReminders.push(notif);
+    });
+
+    if (createdReminders.length > 0) {
+      this.saveState(state);
+    }
+    return createdReminders;
+  }
+
+  public reportBookingProblem(
+    requestId: string,
+    reporterId: string,
+    reason: string
+  ): { ok?: boolean; error?: string } {
+    const trimmed = reason.trim();
+    if (trimmed.length < 5) {
+      return { error: 'Please describe the problem in at least 5 characters.' };
+    }
+    const state = this.loadState();
+    const req = state.requests.find((r) => r.id === requestId);
+    if (!req) return { error: 'Booking not found.' };
+    const reporter = state.users.find((u) => u.id === reporterId);
+    if (!reporter) return { error: 'User session required.' };
+
+    const isAllowed =
+      req.customerId === reporterId ||
+      req.assignedTechnicianId === reporterId ||
+      reporter.role === 'admin';
+    if (!isAllowed) {
+      return { error: 'You are not authorized to report an issue on this booking.' };
+    }
+
+    const now = new Date().toISOString();
+    state.users
+      .filter((u) => u.role === 'admin')
+      .forEach((adm) => {
+        this.pushNotification(state, {
+          userId: adm.id,
+          targetRole: 'admin',
+          title: `Reported Booking Issue (${req.id})`,
+          message: `${reporter.fullName} (${reporter.role}) reported an issue on ${req.problemName}: "${trimmed}"`,
+          type: 'warning',
+          category: 'report',
+          eventType: 'admin_reported_problem',
+          requestId: req.id,
+          actionRoute: 'admin_requests',
+          createdAt: now,
+        });
+      });
+
+    this.saveState(state);
+    return { ok: true };
   }
 
   public createServiceRequest(
@@ -924,61 +1212,15 @@ class FixNowStorageRepository {
     if (matchedBy === 'cpp_dsa_engine' && input.precomputedCandidates) {
       candidates = input.precomputedCandidates;
     } else {
-      const extractCity = (areaStr: string) => {
-        const parts = areaStr.split(',');
-        return (parts[parts.length - 1] || areaStr).trim().toLowerCase();
-      };
-      const reqCity = extractCity(input.area);
-
-      const eligibleTechnicians = state.users.filter((u): u is Technician => {
-        if (u.role !== 'technician') return false;
-        if (u.verificationStatus !== 'verified') return false;
-        if (u.availability !== 'online') return false;
-        const hasSkill = u.skills.includes(problem.name) || u.categories.includes(category.id);
-        return hasSkill;
+      const technicians = state.users.filter((u): u is Technician => u.role === 'technician');
+      candidates = rankTechniciansWithMinHeap({
+        categoryId: category.id,
+        problemName: problem.name,
+        area: input.area,
+        baseVisitFee: problem.baseVisitFee,
+        requestLocation,
+        technicians,
       });
-
-      candidates = eligibleTechnicians
-        .map((tech) => {
-          const skillScore = tech.skills.includes(problem.name) ? 100 : 72;
-          const techCity = extractCity(tech.area);
-          let distanceKm: number | undefined = undefined;
-          let areaScore =
-            tech.area.toLowerCase() === input.area.trim().toLowerCase()
-              ? 100
-              : techCity === reqCity
-                ? 78
-                : 45;
-
-          if (requestLocation && tech.location) {
-            distanceKm = calculateHaversineKm(requestLocation, tech.location);
-            areaScore = scoreFromDistanceKm(distanceKm);
-          }
-
-          const reliabilityScore = Math.min(100, Math.max(0, tech.reliabilityScore));
-          const priceRatio = tech.hourlyRate / Math.max(500, problem.baseVisitFee);
-          const priceScore =
-            priceRatio <= 1.15 ? 96 : priceRatio <= 1.45 ? 84 : Math.max(55, Math.round(100 - (priceRatio - 1) * 30));
-
-          const totalScore = Math.round(
-            0.4 * skillScore + 0.3 * areaScore + 0.2 * reliabilityScore + 0.1 * priceScore
-          );
-
-          return {
-            technicianId: tech.id,
-            technicianName: tech.fullName,
-            area: tech.area,
-            hourlyRate: tech.hourlyRate,
-            rating: tech.rating,
-            skillScore,
-            areaScore,
-            reliabilityScore,
-            priceScore,
-            totalScore,
-            distanceKm,
-          };
-        })
-        .sort((a, b) => b.totalScore - a.totalScore);
     }
 
     // Always enrich candidates with live GPS Haversine distance & GPS proximity score when coordinates are available
@@ -1073,13 +1315,23 @@ class FixNowStorageRepository {
         const distText =
           typeof cand.distanceKm === 'number' ? ` · ${formatDistanceKm(cand.distanceKm)} away` : '';
 
-        state.notifications.unshift({
-          id: `NOTIF-TECH-${Date.now()}-${idx}`,
+        const isPreferredTarget = input.preferredTechnicianId === cand.technicianId;
+        this.pushNotification(state, {
           userId: cand.technicianId,
-          title: input.urgency === 'urgent' ? 'Urgent Nearby Job Offer' : 'New Nearby Job Offer',
-          message: `${problem.name} in ${input.area}${distText} (${requestId}) offered to you (${cand.totalScore}% match).`,
+          targetRole: 'technician',
+          title: isPreferredTarget
+            ? 'New Booking Assignment Request'
+            : input.urgency === 'urgent'
+              ? 'Urgent Nearby Service Request'
+              : 'New Nearby Service Request',
+          message: `${problem.name} in ${input.area}${distText} (${requestId}) — ${cand.totalScore}% compatibility match.`,
           type: 'info',
-          read: false,
+          category: 'booking',
+          eventType: isPreferredTarget ? 'new_booking_assignment' : 'nearby_service_request',
+          requestId,
+          assignmentId: assignment.id,
+          actionRoute: 'tech_offers',
+          dedupeKey: `tech-offer:${requestId}:${cand.technicianId}`,
           createdAt: t3,
         });
       });
@@ -1132,17 +1384,21 @@ class FixNowStorageRepository {
 
     state.requests.unshift(newRequest);
 
-    state.notifications.unshift({
-      id: `NOTIF-${Date.now()}`,
+    this.pushNotification(state, {
       userId: customer.id,
-      title: topMatch ? 'Nearby Technicians Notified' : 'Request Queued',
+      targetRole: 'customer',
+      title: 'Booking Successfully Submitted',
       message: topMatch
         ? offersToDispatch.length === 1
-          ? `Offer sent to ${topMatch.technicianName} (${topMatch.totalScore}% match) for ${problem.name} (${requestId}).`
-          : `Offer sent to ${offersToDispatch.length} nearby verified technicians (top: ${topMatch.technicianName}) for ${problem.name} (${requestId}).`
-        : `Your ${problem.name} request (${requestId}) is queued for the next available verified technician.`,
+          ? `Your ${problem.name} booking (${requestId}) was submitted and sent to nearby specialist ${topMatch.technicianName}.`
+          : `Your ${problem.name} booking (${requestId}) was submitted and sent to ${offersToDispatch.length} nearby verified technicians (top: ${topMatch.technicianName}).`
+        : `Your ${problem.name} booking (${requestId}) was submitted and is queued for the next available verified technician.`,
       type: topMatch ? 'success' : 'info',
-      read: false,
+      category: 'booking',
+      eventType: 'booking_submitted',
+      requestId,
+      actionRoute: 'technician_quotations',
+      dedupeKey: `booking-submitted:${requestId}`,
       createdAt: t3,
     });
 
@@ -1150,17 +1406,21 @@ class FixNowStorageRepository {
     state.users
       .filter((u) => u.role === 'admin')
       .forEach((adm) => {
-        state.notifications.unshift({
-          id: `NOTIF-ADM-REQ-${Date.now()}-${adm.id}`,
+        this.pushNotification(state, {
           userId: adm.id,
-          title: input.urgency === 'urgent' ? 'Urgent Service Request Received' : 'New Service Request Received',
+          targetRole: 'admin',
+          title: input.urgency === 'urgent' ? 'Urgent Booking Submitted' : 'New Booking Submitted',
           message: `${requestId}: ${problem.name} requested by ${customer.fullName} in ${input.area.trim()}${
             offersToDispatch.length > 0
               ? ` (${offersToDispatch.length} nearby tech offer${offersToDispatch.length > 1 ? 's' : ''} sent)`
               : ' (awaiting online technician)'
           }.`,
           type: input.urgency === 'urgent' ? 'warning' : 'info',
-          read: false,
+          category: 'booking',
+          eventType: 'admin_new_booking',
+          requestId,
+          actionRoute: 'admin_requests',
+          dedupeKey: `admin-new-req:${requestId}:${adm.id}`,
           createdAt: t3,
         });
       });
@@ -1214,18 +1474,56 @@ class FixNowStorageRepository {
     state.requests[idx] = updatedRequest;
 
     if (req.assignedTechnicianId) {
-      state.notifications.unshift({
-        id: `NOTIF-EST-${Date.now()}`,
+      this.pushNotification(state, {
         userId: req.assignedTechnicianId,
-        title: decision === 'approved' ? 'Estimate Approved' : 'Estimate Rejected',
+        targetRole: 'technician',
+        title: decision === 'approved' ? 'Customer Approved Charges' : 'Estimate Rejected by Customer',
         message:
           decision === 'approved'
             ? `${req.customerName} approved your Rs. ${updatedEstimate.totalCost.toLocaleString('en-PK')} estimate for ${req.id}.`
-            : `${req.customerName} requested a revised estimate for ${req.id}.`,
+            : `${req.customerName} requested a revised estimate for ${req.id}${note?.trim() ? `: "${note.trim()}"` : '.'}`,
         type: decision === 'approved' ? 'success' : 'warning',
-        read: false,
+        category: 'payment',
+        eventType: 'booking_status_changed',
+        requestId: req.id,
+        actionRoute: 'tech_active_job',
         createdAt: now,
       });
+    }
+
+    this.pushNotification(state, {
+      userId: req.customerId,
+      targetRole: 'customer',
+      title: decision === 'approved' ? 'Service Charges Approved' : 'Revised Estimate Requested',
+      message:
+        decision === 'approved'
+          ? `Approved final service estimate of Rs. ${updatedEstimate.totalCost.toLocaleString('en-PK')} for ${req.problemName} (${req.id}).`
+          : `You requested a revised estimate from ${req.assignedTechnicianName || 'your technician'} for ${req.id}.`,
+      type: decision === 'approved' ? 'success' : 'info',
+      category: 'payment',
+      eventType: 'payment_charges_updated',
+      requestId: req.id,
+      actionRoute: 'booking_details',
+      createdAt: now,
+    });
+
+    if (decision === 'rejected') {
+      state.users
+        .filter((u) => u.role === 'admin')
+        .forEach((adm) => {
+          this.pushNotification(state, {
+            userId: adm.id,
+            targetRole: 'admin',
+            title: `Estimate Disputed (${req.id})`,
+            message: `${req.customerName} rejected Rs. ${updatedEstimate.totalCost.toLocaleString('en-PK')} estimate${note?.trim() ? `: "${note.trim()}"` : '.'}`,
+            type: 'warning',
+            category: 'report',
+            eventType: 'admin_reported_problem',
+            requestId: req.id,
+            actionRoute: 'admin_requests',
+            createdAt: now,
+          });
+        });
     }
 
     this.saveState(state);
@@ -1246,6 +1544,27 @@ class FixNowStorageRepository {
     }
 
     const now = new Date().toISOString();
+    const openCandidateTechIds = new Set<string>();
+    if (req.assignedTechnicianId) {
+      openCandidateTechIds.add(req.assignedTechnicianId);
+    }
+
+    state.assignments = state.assignments.map((a) => {
+      if (
+        a.requestId === req.id &&
+        (a.status === 'offered' || a.status === 'rate_offered' || a.status === 'accepted')
+      ) {
+        openCandidateTechIds.add(a.technicianId);
+        return {
+          ...a,
+          status: 'rejected',
+          respondedAt: now,
+          rejectionReason: 'Booking cancelled by customer',
+        };
+      }
+      return a;
+    });
+
     const updated: ServiceRequest = {
       ...req,
       status: 'cancelled',
@@ -1261,6 +1580,55 @@ class FixNowStorageRepository {
     };
 
     state.requests[idx] = updated;
+
+    this.pushNotification(state, {
+      userId: req.customerId,
+      targetRole: 'customer',
+      title: 'Booking Cancelled',
+      message: `Your ${req.problemName} booking (${req.id}) has been cancelled.`,
+      type: 'warning',
+      category: 'booking',
+      eventType: 'booking_cancelled',
+      requestId: req.id,
+      actionRoute: 'booking_details',
+      dedupeKey: `cust-cancelled:${req.id}`,
+      createdAt: now,
+    });
+
+    openCandidateTechIds.forEach((techId) => {
+      this.pushNotification(state, {
+        userId: techId,
+        targetRole: 'technician',
+        title: 'Customer Cancelled Booking',
+        message: `${req.customerName} cancelled ${req.problemName} (${req.id}) in ${req.area}.`,
+        type: 'warning',
+        category: 'booking',
+        eventType: 'customer_cancelled_booking',
+        requestId: req.id,
+        actionRoute: 'tech_offers',
+        dedupeKey: `tech-cancelled:${req.id}:${techId}`,
+        createdAt: now,
+      });
+    });
+
+    state.users
+      .filter((u) => u.role === 'admin')
+      .forEach((adm) => {
+        this.pushNotification(state, {
+          userId: adm.id,
+          targetRole: 'admin',
+          title: `Booking Cancelled (${req.id})`,
+          message: `${req.customerName} cancelled ${req.problemName} in ${req.area}${req.assignedTechnicianName ? ` (assigned: ${req.assignedTechnicianName})` : ''}.`,
+          type: 'warning',
+          category: 'booking',
+          eventType: 'admin_booking_cancelled',
+          requestId: req.id,
+          actionRoute: 'admin_requests',
+          dedupeKey: `adm-cancelled:${req.id}:${adm.id}`,
+          createdAt: now,
+        });
+      });
+
     this.saveState(state);
     return { request: updated };
   }
@@ -1353,13 +1721,17 @@ class FixNowStorageRepository {
     };
     state.requests[reqIdx] = updatedRequest;
 
-    state.notifications.unshift({
-      id: `NOTIF-REV-${Date.now()}`,
+    this.pushNotification(state, {
       userId: tech.id,
+      targetRole: 'technician',
       title: `New ${numericRating}-Star Review Received`,
       message: `${review.customerName} rated your ${req.problemName} service (${req.id}) ${numericRating}/5 stars.`,
       type: numericRating >= 4 ? 'success' : 'info',
-      read: false,
+      category: 'booking',
+      eventType: 'review_received',
+      requestId: req.id,
+      actionRoute: 'tech_active_job',
+      dedupeKey: `tech-review:${req.id}`,
       createdAt: now,
     });
 
@@ -1367,13 +1739,17 @@ class FixNowStorageRepository {
       state.users
         .filter((u) => u.role === 'admin')
         .forEach((adm) => {
-          state.notifications.unshift({
-            id: `NOTIF-ADM-REV-${Date.now()}-${adm.id}`,
+          this.pushNotification(state, {
             userId: adm.id,
-            title: `Low Technician Rating (${numericRating}★)`,
-            message: `${review.customerName} rated ${tech.fullName} ${numericRating}/5 on ${req.id}: "${trimmedComment}"`,
+            targetRole: 'admin',
+            title: `Reported Low Rating (${numericRating}★) on ${req.id}`,
+            message: `${review.customerName} rated ${tech.fullName} ${numericRating}/5: "${trimmedComment}"`,
             type: 'warning',
-            read: false,
+            category: 'report',
+            eventType: 'admin_reported_problem',
+            requestId: req.id,
+            actionRoute: 'admin_requests',
+            dedupeKey: `adm-low-rev:${req.id}:${adm.id}`,
             createdAt: now,
           });
         });
@@ -1460,13 +1836,20 @@ class FixNowStorageRepository {
     };
     state.requests[reqIdx] = updatedReq;
 
-    state.notifications.unshift({
-      id: `NOTIF-RATE-${Date.now()}`,
+    const isTechCounter =
+      asn.negotiationStatus === 'customer_countered' || isRevision;
+
+    this.pushNotification(state, {
       userId: req.customerId,
-      title: isRevision ? 'Updated Technician Rate Offer' : 'New Technician Rate Offer',
-      message: `${tech.fullName} offered Rs. ${roundedRate.toLocaleString('en-PK')} for ${req.problemName} (${req.id}). Open Requests to select or negotiate.`,
+      targetRole: 'customer',
+      title: isTechCounter ? 'Technician Submitted a Counter-Offer' : 'Technician Sent a Quotation',
+      message: `${tech.fullName} ${isTechCounter ? 'counter-offered' : 'quoted'} Rs. ${roundedRate.toLocaleString('en-PK')} for ${req.problemName} (${req.id}). Tap to review or accept.`,
       type: 'info',
-      read: false,
+      category: 'quotation',
+      eventType: isTechCounter ? 'technician_counter_offer' : 'quotation_received',
+      requestId: req.id,
+      assignmentId: updatedAsn.id,
+      actionRoute: 'technician_quotations',
       createdAt: now,
     });
 
@@ -1482,8 +1865,8 @@ class FixNowStorageRepository {
     note?: string
   ): { assignment?: JobAssignment; request?: ServiceRequest; error?: string } {
     const roundedRate = Math.round(Number(counterRate));
-    if (Number.isNaN(roundedRate) || roundedRate < 500) {
-      return { error: 'Counter-offer rate must be at least Rs. 500.' };
+    if (!Number.isFinite(roundedRate) || roundedRate <= 0) {
+      return { error: 'Counter-offer amount must be greater than Rs. 0.' };
     }
 
     const state = this.loadState();
@@ -1541,13 +1924,17 @@ class FixNowStorageRepository {
     };
     state.requests[reqIdx] = updatedReq;
 
-    state.notifications.unshift({
-      id: `NOTIF-NEG-${Date.now()}`,
+    this.pushNotification(state, {
       userId: asn.technicianId,
-      title: 'Customer Rate Counter-Offer',
+      targetRole: 'technician',
+      title: 'Customer Submitted a Counter-Offer',
       message: `${req.customerName} proposed Rs. ${roundedRate.toLocaleString('en-PK')} for ${req.problemName} (${req.id}). Accept or send a revised offer.`,
       type: 'info',
-      read: false,
+      category: 'quotation',
+      eventType: 'customer_counter_offer',
+      requestId: req.id,
+      assignmentId: updatedAsn.id,
+      actionRoute: 'tech_offers',
       createdAt: now,
     });
 
@@ -1623,15 +2010,51 @@ class FixNowStorageRepository {
     };
     state.requests[reqIdx] = updatedReq;
 
-    state.notifications.unshift({
-      id: `NOTIF-SEL-${Date.now()}`,
+    this.pushNotification(state, {
       userId: asn.technicianId,
-      title: 'Offer Selected by Customer',
-      message: `${req.customerName} accepted your Rs. ${agreedRate.toLocaleString('en-PK')} offer for ${req.problemName} (${req.id}). You can start travelling now.`,
+      targetRole: 'technician',
+      title: 'Customer Accepted Your Quotation',
+      message: `${req.customerName} accepted Rs. ${agreedRate.toLocaleString('en-PK')} and confirmed booking ${req.id} (${req.problemName}). You can start travelling now.`,
       type: 'success',
-      read: false,
+      category: 'quotation',
+      eventType: 'customer_accepted_quotation',
+      requestId: req.id,
+      assignmentId: updatedAsn.id,
+      actionRoute: 'tech_active_job',
+      dedupeKey: `tech-quote-acc:${req.id}:${asn.technicianId}`,
       createdAt: now,
     });
+
+    this.pushNotification(state, {
+      userId: req.customerId,
+      targetRole: 'customer',
+      title: 'Booking Confirmed',
+      message: `Your ${req.problemName} booking (${req.id}) is confirmed with ${asn.technicianName} at Rs. ${agreedRate.toLocaleString('en-PK')}.`,
+      type: 'success',
+      category: 'booking',
+      eventType: 'booking_confirmed',
+      requestId: req.id,
+      assignmentId: updatedAsn.id,
+      actionRoute: 'booking_confirmation',
+      dedupeKey: `cust-confirmed:${req.id}`,
+      createdAt: now,
+    });
+
+    if (req.customerProposedRate && agreedRate !== req.customerProposedRate) {
+      this.pushNotification(state, {
+        userId: req.customerId,
+        targetRole: 'customer',
+        title: 'Agreed Service Charges Updated',
+        message: `Final agreed charges set to Rs. ${agreedRate.toLocaleString('en-PK')} for ${req.problemName} (${req.id}).`,
+        type: 'info',
+        category: 'payment',
+        eventType: 'payment_charges_updated',
+        requestId: req.id,
+        actionRoute: 'booking_details',
+        dedupeKey: `charges-sel:${req.id}:${agreedRate}`,
+        createdAt: now,
+      });
+    }
 
     this.saveState(state);
     return { assignment: updatedAsn, request: updatedReq };
@@ -1732,13 +2155,48 @@ class FixNowStorageRepository {
       };
       state.requests[reqIdx] = updatedReq;
 
-      state.notifications.unshift({
-        id: `NOTIF-ACC-${Date.now()}`,
+      this.pushNotification(state, {
         userId: req.customerId,
-        title: 'Negotiated Rate Confirmed',
-        message: `${tech.fullName} agreed to Rs. ${agreedRate.toLocaleString('en-PK')} for your ${req.problemName} request (${req.id}).`,
+        targetRole: 'customer',
+        title: 'Technician Accepted Booking',
+        message: `${tech.fullName} accepted your ${req.problemName} booking (${req.id}) at Rs. ${agreedRate.toLocaleString('en-PK')}.`,
         type: 'success',
-        read: false,
+        category: 'booking',
+        eventType: 'technician_accepted',
+        requestId: req.id,
+        assignmentId: updatedAsn.id,
+        actionRoute: 'booking_confirmation',
+        dedupeKey: `tech-accepted:${req.id}:${tech.id}`,
+        createdAt: now,
+      });
+
+      this.pushNotification(state, {
+        userId: req.customerId,
+        targetRole: 'customer',
+        title: 'Booking Confirmed',
+        message: `Booking ${req.id} is confirmed with ${tech.fullName} for Rs. ${agreedRate.toLocaleString('en-PK')}. Live GPS tracking is ready once travel starts.`,
+        type: 'success',
+        category: 'booking',
+        eventType: 'booking_confirmed',
+        requestId: req.id,
+        assignmentId: updatedAsn.id,
+        actionRoute: 'booking_confirmation',
+        dedupeKey: `cust-confirmed:${req.id}`,
+        createdAt: now,
+      });
+
+      this.pushNotification(state, {
+        userId: tech.id,
+        targetRole: 'technician',
+        title: 'Booking Confirmed & Assigned',
+        message: `${req.problemName} (${req.id}) for ${req.customerName} in ${req.area} is confirmed at Rs. ${agreedRate.toLocaleString('en-PK')}.`,
+        type: 'success',
+        category: 'booking',
+        eventType: 'booking_confirmed',
+        requestId: req.id,
+        assignmentId: updatedAsn.id,
+        actionRoute: 'tech_active_job',
+        dedupeKey: `tech-confirmed:${req.id}:${tech.id}`,
         createdAt: now,
       });
 
@@ -1833,23 +2291,31 @@ class FixNowStorageRepository {
         note: `Offer declined by ${tech.fullName} — reassigned to ${nextCandidate.technicianName} (${nextCandidate.totalScore}% match)`,
       });
 
-      state.notifications.unshift({
-        id: `NOTIF-REASN-${Date.now()}`,
+      this.pushNotification(state, {
         userId: nextCandidate.technicianId,
-        title: req.urgency === 'urgent' ? 'Reassigned Urgent Offer' : 'New Reassigned Job Offer',
+        targetRole: 'technician',
+        title: req.urgency === 'urgent' ? 'Reassigned Urgent Request' : 'New Nearby Service Request',
         message: `${req.problemName} in ${req.area} (${req.id}) is now offered to you.`,
         type: 'info',
-        read: false,
+        category: 'booking',
+        eventType: 'nearby_service_request',
+        requestId: req.id,
+        assignmentId: nextAssignment.id,
+        actionRoute: 'tech_offers',
+        dedupeKey: `tech-reassign:${req.id}:${nextCandidate.technicianId}`,
         createdAt: now,
       });
 
-      state.notifications.unshift({
-        id: `NOTIF-CUST-RE-${Date.now()}`,
+      this.pushNotification(state, {
         userId: req.customerId,
+        targetRole: 'customer',
         title: 'Reassigning Technician',
         message: `Your ${req.problemName} request (${req.id}) has been offered to ${nextCandidate.technicianName}.`,
         type: 'info',
-        read: false,
+        category: 'booking',
+        eventType: 'booking_status_changed',
+        requestId: req.id,
+        actionRoute: 'technician_quotations',
         createdAt: now,
       });
     } else {
@@ -1858,13 +2324,16 @@ class FixNowStorageRepository {
         timestamp: now,
         note: `Offer declined by ${tech.fullName} — awaiting next available technician`,
       });
-      state.notifications.unshift({
-        id: `NOTIF-CUST-Q-${Date.now()}`,
+      this.pushNotification(state, {
         userId: req.customerId,
+        targetRole: 'customer',
         title: 'Searching Next Technician',
         message: `${req.problemName} (${req.id}) is back in queue for the next available specialist.`,
         type: 'warning',
-        read: false,
+        category: 'booking',
+        eventType: 'booking_status_changed',
+        requestId: req.id,
+        actionRoute: 'technician_quotations',
         createdAt: now,
       });
     }
@@ -1939,13 +2408,16 @@ class FixNowStorageRepository {
     };
     state.requests[reqIdx] = updatedReq;
 
-    state.notifications.unshift({
-      id: `NOTIF-TECH-EST-${Date.now()}`,
+    this.pushNotification(state, {
       userId: req.customerId,
-      title: 'Estimate Ready for Approval',
-      message: `${req.assignedTechnicianName || 'Your technician'} submitted a Rs. ${totalCost.toLocaleString('en-PK')} estimate for ${req.problemName} (${req.id}).`,
+      targetRole: 'customer',
+      title: 'Service Charges & Estimate Updated',
+      message: `${req.assignedTechnicianName || 'Your technician'} submitted an itemized Rs. ${totalCost.toLocaleString('en-PK')} estimate for ${req.problemName} (${req.id}). Tap to review and approve.`,
       type: 'info',
-      read: false,
+      category: 'payment',
+      eventType: 'payment_charges_updated',
+      requestId: req.id,
+      actionRoute: 'booking_details',
       createdAt: now,
     });
 
@@ -2032,15 +2504,78 @@ class FixNowStorageRepository {
     };
     state.requests[reqIdx] = updatedReq;
 
-    state.notifications.unshift({
-      id: `NOTIF-PROG-${Date.now()}`,
+    const titleMap: Record<typeof nextStatus, string> = {
+      travelling: 'Technician Started Travelling',
+      arrived: 'Technician Arrived',
+      in_progress: 'Service Started',
+      completed: 'Service Completed',
+    };
+    const eventMap: Record<typeof nextStatus, NotificationEventType> = {
+      travelling: 'technician_travelling',
+      arrived: 'technician_arrived',
+      in_progress: 'service_started',
+      completed: 'service_completed',
+    };
+    const categoryMap: Record<typeof nextStatus, NotificationCategory> = {
+      travelling: 'tracking',
+      arrived: 'tracking',
+      in_progress: 'booking',
+      completed: 'booking',
+    };
+    const routeMap: Record<typeof nextStatus, NotificationActionRoute> = {
+      travelling: 'track_technician',
+      arrived: 'booking_details',
+      in_progress: 'booking_details',
+      completed: 'booking_details',
+    };
+
+    this.pushNotification(state, {
       userId: req.customerId,
-      title: nextStatus === 'completed' ? 'Service Completed' : 'Live Job Update',
+      targetRole: 'customer',
+      title: titleMap[nextStatus],
       message: `${req.problemName} (${req.id}): ${noteMap[nextStatus]}`,
-      type: nextStatus === 'completed' ? 'success' : 'info',
-      read: false,
+      type: nextStatus === 'completed' || nextStatus === 'arrived' ? 'success' : 'info',
+      category: categoryMap[nextStatus],
+      eventType: eventMap[nextStatus],
+      requestId: req.id,
+      actionRoute: routeMap[nextStatus],
+      dedupeKey: `prog-cust:${req.id}:${nextStatus}`,
       createdAt: now,
     });
+
+    this.pushNotification(state, {
+      userId: technicianId,
+      targetRole: 'technician',
+      title: `Job Updated: ${titleMap[nextStatus]}`,
+      message: `Booking ${req.id} (${req.problemName}) marked as "${nextStatus.replace('_', ' ')}".`,
+      type: nextStatus === 'completed' ? 'success' : 'info',
+      category: 'booking',
+      eventType: 'booking_status_changed',
+      requestId: req.id,
+      actionRoute: nextStatus === 'travelling' ? 'tech_navigate' : 'tech_active_job',
+      dedupeKey: `prog-tech:${req.id}:${nextStatus}`,
+      createdAt: now,
+    });
+
+    if (nextStatus === 'completed') {
+      state.users
+        .filter((u) => u.role === 'admin')
+        .forEach((adm) => {
+          this.pushNotification(state, {
+            userId: adm.id,
+            targetRole: 'admin',
+            title: `Service Completed (${req.id})`,
+            message: `${tech?.fullName || 'Technician'} completed ${req.problemName} for ${req.customerName} in ${req.area}.`,
+            type: 'success',
+            category: 'system',
+            eventType: 'admin_system_event',
+            requestId: req.id,
+            actionRoute: 'admin_requests',
+            dedupeKey: `adm-comp:${req.id}:${adm.id}`,
+            createdAt: now,
+          });
+        });
+    }
 
     this.saveState(state);
     return { request: updatedReq };
@@ -2143,13 +2678,27 @@ class FixNowStorageRepository {
     // LIFO stack: push newest admin action at index 0
     state.adminActions.unshift(actionRecord);
 
-    state.notifications.unshift({
-      id: `NOTIF-ADM-TECH-${Date.now()}`,
+    this.pushNotification(state, {
       userId: tech.id,
+      targetRole: 'technician',
       title: notifTitle,
       message: notifMessage,
       type: notifType,
-      read: false,
+      category: 'registration',
+      eventType: 'verification_status_updated',
+      actionRoute: 'tech_profile',
+      createdAt: now,
+    });
+
+    this.pushNotification(state, {
+      userId: adminId,
+      targetRole: 'admin',
+      title: `System Audit: ${actionType.replace('_', ' ')}`,
+      message: `${tech.fullName} — ${summary}`,
+      type: actionType === 'verify_technician' || actionType === 'reactivate_technician' ? 'success' : 'warning',
+      category: 'system',
+      eventType: 'admin_system_event',
+      actionRoute: 'admin_actions',
       createdAt: now,
     });
 
@@ -2202,13 +2751,27 @@ class FixNowStorageRepository {
     };
     state.adminActions[topIdx] = markedUndone;
 
-    state.notifications.unshift({
-      id: `NOTIF-ADM-UNDO-${Date.now()}`,
+    this.pushNotification(state, {
       userId: tech.id,
+      targetRole: 'technician',
       title: 'Verification Status Reverted',
       message: `An administrator reverted your status back to "${restoredStatus}".`,
       type: 'info',
-      read: false,
+      category: 'registration',
+      eventType: 'verification_status_updated',
+      actionRoute: 'tech_profile',
+      createdAt: now,
+    });
+
+    this.pushNotification(state, {
+      userId: adminId,
+      targetRole: 'admin',
+      title: 'System Audit: Admin Action Reverted',
+      message: `Reverted ${topAction.actionType.replace('_', ' ')} for ${tech.fullName} back to "${restoredStatus}".`,
+      type: 'info',
+      category: 'system',
+      eventType: 'admin_system_event',
+      actionRoute: 'admin_actions',
       createdAt: now,
     });
 

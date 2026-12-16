@@ -1,4 +1,5 @@
 import { MapsGroundingInsight } from '../types/fixnow';
+import { apiUrl } from '../utils/apiUrl';
 
 export interface MapsGroundParams {
   lat?: number;
@@ -11,7 +12,7 @@ export async function fetchMapsGroundingInsight(
   params: MapsGroundParams
 ): Promise<{ insight?: MapsGroundingInsight; error?: string }> {
   try {
-    const response = await fetch('/api/maps/ground', {
+    const response = await fetch(apiUrl('/api/maps/ground'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -53,7 +54,7 @@ export async function reverseGeocodeAddress(
   lng: number
 ): Promise<ReverseGeocodeResult> {
   try {
-    const response = await fetch('/api/maps/reverse-geocode', {
+    const response = await fetch(apiUrl('/api/maps/reverse-geocode'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lat, lng }),

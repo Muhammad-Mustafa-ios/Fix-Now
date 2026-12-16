@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Flag,
   MapPin,
   MessageSquare,
   Navigation,
@@ -62,6 +63,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
     submitServiceReview,
     selectTechnicianOffer,
     counterOfferTechnicianRate,
+    reportBookingProblem,
   } = useAuth();
   const [rejectNote, setRejectNote] = useState('');
   const [showRejectInput, setShowRejectInput] = useState(false);
@@ -70,6 +72,8 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
   const [negotiatingOfferId, setNegotiatingOfferId] = useState<string | null>(null);
   const [counterRates, setCounterRates] = useState<Record<string, string>>({});
   const [counterNotes, setCounterNotes] = useState<Record<string, string>>({});
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('');
 
   const assignedTechnician = useMemo(() => {
     if (!request?.assignedTechnicianId) return null;
@@ -521,7 +525,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setNegotiatingOfferId(null)}
-                                  className="w-full sm:w-auto min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center text-center"
+                                  className="w-full sm:w-auto min-h-[40px] px-3.5 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-xs font-semibold text-[#0D3B20] inline-flex items-center justify-center text-center transition-colors"
                                 >
                                   Cancel
                                 </button>
@@ -530,7 +534,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                                   onClick={() =>
                                     handleSendCounterOffer(assignment.id, assignment.technicianName)
                                   }
-                                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs font-semibold inline-flex items-center justify-center text-center"
+                                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center"
                                 >
                                   Send Counter-Offer
                                 </button>
@@ -557,7 +561,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                                 }));
                                 setNegotiatingOfferId(assignment.id);
                               }}
-                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5"
+                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-[#0D3B20] text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 transition-colors"
                             >
                               <MessageSquare className="w-4 h-4 shrink-0" />
                               <span>{isNegotiating ? 'Hide Counter-Offer' : 'Negotiate Rate'}</span>
@@ -572,7 +576,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                                   offeredAmount
                                 )
                               }
-                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5"
+                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 transition-colors"
                             >
                               <CheckCircle2 className="w-4 h-4 shrink-0" />
                               <span>Select Offer ({formatPKR(offeredAmount)})</span>
@@ -740,7 +744,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                     <button
                       type="button"
                       onClick={handleApproveEstimate}
-                      className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5"
+                      className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 transition-colors"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>Approve Estimate</span>
@@ -785,7 +789,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                         <div
                           className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
                             reached
-                              ? 'bg-emerald-700 text-white'
+                              ? 'bg-[#16803C] text-white'
                               : 'bg-slate-200 text-slate-500'
                           }`}
                         >
@@ -818,24 +822,86 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
             )}
           </div>
 
+          {/* Report Problem to Admin */}
+          {currentUser && (currentUser.id === request.customerId || currentUser.id === request.assignedTechnicianId) && reportOpen && (
+            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+              <label htmlFor="report-problem-input" className="block text-xs font-semibold text-amber-950">
+                Report a Booking Issue to FixNow Administration
+              </label>
+              <textarea
+                id="report-problem-input"
+                rows={2}
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                placeholder="Describe any delay, charge dispute, or service concern..."
+                className="w-full p-2.5 rounded-xl border border-amber-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#16803C]"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportOpen(false);
+                    setReportReason('');
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionError(null);
+                    setActionSuccess(null);
+                    const res = reportBookingProblem(request.id, reportReason);
+                    if (res.error) {
+                      setActionError(res.error);
+                      return;
+                    }
+                    setReportOpen(false);
+                    setReportReason('');
+                    setActionSuccess('Issue reported to FixNow administrators.');
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+                >
+                  Send Report
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Actions Footer */}
-          <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-            {canCancel && (
+          <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+            {currentUser && (currentUser.id === request.customerId || currentUser.id === request.assignedTechnicianId) ? (
               <button
                 type="button"
-                onClick={handleCancelRequest}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                onClick={() => setReportOpen((v) => !v)}
+                className="w-full sm:w-auto px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center gap-1.5"
               >
-                Cancel Request
+                <Flag className="w-3.5 h-3.5 shrink-0" />
+                <span>Report Issue</span>
               </button>
+            ) : (
+              <span />
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
-            >
-              Close
-            </button>
+
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
+              {canCancel && (
+                <button
+                  type="button"
+                  onClick={handleCancelRequest}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                >
+                  Cancel Request
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-[#0D3B20] text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center transition-colors"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       </div>

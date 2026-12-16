@@ -382,7 +382,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
   return (
     <>
       {/* 1. Header: Back, Booking Request, Step Indicator & Slim Progress Bar */}
-      <header className="sticky top-0 z-30 bg-[#F8F7F2]/95 backdrop-blur-md border-b border-[#087F5B]/10">
+      <header className="sticky top-0 z-30 fixnow-glass-bar border-b">
         <div className="max-w-4xl mx-auto px-4 sm:px-6">
           <div className="h-14 sm:h-16 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -390,12 +390,12 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                 type="button"
                 onClick={onBack}
                 aria-label="Go back"
-                className="w-10 h-10 rounded-xl bg-white hover:bg-[#EAF6F0]/70 border border-[#087F5B]/15 text-[#17352B] flex items-center justify-center transition-colors shrink-0"
+                className="w-10 h-10 rounded-xl bg-white/70 hover:bg-[#DCFCE7]/75 border border-white/75 text-[#143321] flex items-center justify-center transition-colors shrink-0"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
               <div className="min-w-0">
-                <h1 className="font-display text-base sm:text-xl font-bold text-[#17352B] leading-tight truncate">
+                <h1 className="font-display text-base sm:text-xl font-bold text-[#143321] leading-tight truncate">
                   Booking Request
                 </h1>
                 <p className="text-[11px] sm:text-xs text-slate-500 leading-tight truncate">
@@ -428,8 +428,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                     onClick={() => onNavigateTab(navItem.id)}
                     className={`py-2 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                       active
-                        ? 'border-[#087F5B] text-[#087F5B] font-semibold'
-                        : 'border-transparent text-slate-600 hover:text-[#17352B]'
+                        ? 'border-[#16803C] text-[#16803C] font-semibold'
+                        : 'border-transparent text-slate-600 hover:text-[#143321]'
                     }`}
                   >
                     {navItem.label}
@@ -438,7 +438,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               })}
             </nav>
 
-            <span className="text-xs font-semibold text-[#087F5B] tabular-nums whitespace-nowrap shrink-0">
+            <span className="text-xs font-semibold text-[#16803C] tabular-nums whitespace-nowrap shrink-0">
               {createdRequest ? 'Booked' : `Step ${currentStep} of 2`}
             </span>
           </div>
@@ -447,11 +447,11 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
             <div className="pb-3 pt-0.5">
               <div
                 aria-label={`Booking progress step ${currentStep} of 2`}
-                className="w-full h-1.5 rounded-full bg-[#087F5B]/15 overflow-hidden"
+                className="w-full h-1.5 rounded-full bg-[#16803C]/15 overflow-hidden"
               >
                 <div
                   style={{ transform: `scaleX(${currentStep === 2 ? 1 : 0.5})` }}
-                  className="h-full w-full bg-[#087F5B] rounded-full origin-left transition-transform duration-300"
+                  className="h-full w-full bg-[#16803C] rounded-full origin-left transition-transform duration-300"
                 />
               </div>
             </div>
@@ -464,10 +464,10 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
         {createdRequest ? (
           /* Post-Submission Confirmation View */
           <div className="space-y-5">
-            <section className="rounded-3xl bg-[#087F5B] text-white p-6 sm:p-7 shadow-sm space-y-3">
+            <section className="rounded-3xl bg-[#16803C] text-white p-6 sm:p-7 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-mono text-xs text-[#D4EDE0]">{createdRequest.id}</span>
-                <span className="text-xs font-semibold text-[#EAF6F0]">
+                <span className="font-mono text-xs text-[#D1FADF]">{createdRequest.id}</span>
+                <span className="text-xs font-semibold text-[#ECFDF3]">
                   Awaiting PKR Quotations
                 </span>
               </div>
@@ -485,7 +485,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                         }`
                       : 'Booking Request Submitted'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-[#EAF6F0]/90 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[#ECFDF3]/90 leading-relaxed">
                     {createdRequest.offeredTechnicianIds &&
                     createdRequest.offeredTechnicianIds.length > 0
                       ? `Nearby verified specialists in ${createdRequest.area} will send competitive PKR quotations for you to review and accept.`
@@ -495,17 +495,17 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               </div>
             </section>
 
-            <section className="bg-white rounded-2xl border border-[#087F5B]/12 p-5 space-y-3 shadow-2xs">
+            <section className="fixnow-glass-card rounded-2xl p-5 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-[#F8F7F2] border border-[#087F5B]/10 space-y-1">
-                  <p className="font-medium text-slate-500">Service</p>
-                  <p className="font-semibold text-[#17352B]">
+                <div className="p-3.5 rounded-xl fixnow-mint-glass space-y-1">
+                  <p className="font-medium text-slate-600">Service</p>
+                  <p className="font-semibold text-[#143321]">
                     {CATEGORY_DISPLAY_NAMES[createdRequest.categoryId]} · {createdRequest.problemName}
                   </p>
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#F8F7F2] border border-[#087F5B]/10 space-y-1">
-                  <p className="font-medium text-slate-500">Service Address</p>
-                  <p className="font-semibold text-[#17352B] break-words">
+                <div className="p-3.5 rounded-xl fixnow-transparent-card space-y-1">
+                  <p className="font-medium text-slate-600">Service Address</p>
+                  <p className="font-semibold text-[#143321] break-words">
                     {[createdRequest.addressLine, createdRequest.area].filter(Boolean).join(', ')}
                   </p>
                 </div>
@@ -513,12 +513,12 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
             </section>
 
             {createdRequest.matchingCandidates && createdRequest.matchingCandidates.length > 0 && (
-              <section className="bg-white rounded-2xl border border-[#087F5B]/12 p-5 space-y-3 shadow-2xs">
+              <section className="fixnow-glass-card rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-sm sm:text-base font-semibold text-[#17352B]">
+                  <h3 className="font-display text-sm sm:text-base font-semibold text-[#143321]">
                     Technicians Notified
                   </h3>
-                  <span className="text-[11px] font-medium text-[#087F5B]">
+                  <span className="text-[11px] font-medium text-[#16803C]">
                     Awaiting Quotations
                   </span>
                 </div>
@@ -526,19 +526,19 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   {createdRequest.matchingCandidates.slice(0, 5).map((cand, index) => (
                     <div
                       key={cand.technicianId}
-                      className="p-3.5 rounded-xl bg-[#F8F7F2]/80 border border-[#087F5B]/10 flex items-center justify-between gap-3"
+                      className="p-3.5 rounded-xl fixnow-mint-glass flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-semibold text-[#17352B] inline-flex items-center gap-1.5 flex-wrap">
+                        <p className="text-xs sm:text-sm font-semibold text-[#143321] inline-flex items-center gap-1.5 flex-wrap">
                           <span className="font-mono text-xs text-slate-400">#{index + 1}</span>
                           <span>{cand.technicianName}</span>
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#087F5B]" />
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#16803C]" />
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                          <MapPin className="w-3 h-3 text-[#087F5B]" />
+                          <MapPin className="w-3 h-3 text-[#16803C]" />
                           <span>{cand.area}</span>
                           {typeof cand.distanceKm === 'number' && (
-                            <span className="tabular-nums font-medium text-[#087F5B]">
+                            <span className="tabular-nums font-medium text-[#16803C]">
                               ({formatDistanceKm(cand.distanceKm)})
                             </span>
                           )}
@@ -553,7 +553,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                           )}
                         </p>
                       </div>
-                      <span className="font-display text-sm font-bold text-[#087F5B] tabular-nums shrink-0">
+                      <span className="font-display text-sm font-bold text-[#16803C] tabular-nums shrink-0">
                         {cand.totalScore}% match
                       </span>
                     </div>
@@ -566,14 +566,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               <button
                 type="button"
                 onClick={onViewBookings}
-                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-2xl border border-[#087F5B]/20 bg-white hover:bg-[#EAF6F0]/60 text-sm font-semibold text-[#17352B] inline-flex items-center justify-center transition-colors"
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-2xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-sm font-semibold text-[#0D3B20] inline-flex items-center justify-center transition-colors"
               >
                 View My Bookings
               </button>
               <button
                 type="button"
                 onClick={() => onCreatedAndTrack(createdRequest)}
-                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-2xl bg-[#087F5B] hover:bg-[#066749] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
               >
                 <span>Track Request &amp; Quotations</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
@@ -585,10 +585,10 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
             {/* 2. Selected Service Card */}
             <section
               aria-label="Selected Service"
-              className="rounded-2xl bg-[#EAF6F0]/80 border border-[#087F5B]/12 p-3 sm:p-4 shadow-2xs"
+              className="rounded-2xl fixnow-mint-glass p-3 sm:p-4"
             >
               <div className="flex items-center gap-3 sm:gap-3.5">
-                <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl overflow-hidden bg-white border border-[#087F5B]/10 flex items-center justify-center shrink-0">
+                <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl overflow-hidden bg-white/80 border border-white/75 flex items-center justify-center shrink-0">
                   {serviceImgFailed ? (
                     <CategoryIllustration
                       categoryId={selectedCategory.id}
@@ -607,20 +607,20 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
 
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display text-sm sm:text-[15px] font-bold text-[#17352B] leading-tight truncate">
+                    <h2 className="font-display text-sm sm:text-[15px] font-bold text-[#143321] leading-tight truncate">
                       {CATEGORY_DISPLAY_NAMES[selectedCategory.id]}
                     </h2>
                     <button
                       type="button"
                       onClick={() => setServiceModalOpen(true)}
-                      className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#087F5B] hover:text-[#066749] whitespace-nowrap shrink-0 py-0.5"
+                      className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#16803C] hover:text-[#11662F] whitespace-nowrap shrink-0 py-0.5"
                     >
                       <span>Change Service</span>
                       <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                     </button>
                   </div>
 
-                  <p className="text-xs sm:text-[13px] font-semibold text-[#087F5B] leading-snug truncate">
+                  <p className="text-xs sm:text-[13px] font-semibold text-[#16803C] leading-snug truncate">
                     {selectedProblem.name}
                   </p>
                   <p className="text-[11px] sm:text-xs text-slate-600 leading-snug line-clamp-1">
@@ -633,16 +633,16 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
             {/* 3. Service Address Card */}
             <section aria-label="Service Address" className="space-y-2.5">
               <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-[#087F5B] shrink-0" />
-                <h2 className="font-display text-sm sm:text-base font-semibold text-[#17352B]">
+                <MapPin className="w-4 h-4 text-[#16803C] shrink-0" />
+                <h2 className="font-display text-sm sm:text-base font-semibold text-[#143321]">
                   Where do you need the service?
                 </h2>
               </div>
 
               {activeAddress ? (
-                <div className="bg-white rounded-2xl border border-[#087F5B]/12 p-4 shadow-2xs flex flex-col min-[390px]:flex-row min-[390px]:items-center justify-between gap-3">
+                <div className="fixnow-glass-card rounded-2xl p-4 flex flex-col min-[390px]:flex-row min-[390px]:items-center justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <span className="w-11 h-11 rounded-xl bg-[#EAF6F0] text-[#087F5B] flex items-center justify-center shrink-0">
+                    <span className="w-11 h-11 rounded-xl bg-[#DCFCE7]/80 text-[#16803C] flex items-center justify-center shrink-0">
                       {activeAddress.label.toLowerCase() === 'work' ? (
                         <Building2 className="w-5 h-5" />
                       ) : (
@@ -650,14 +650,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                       )}
                     </span>
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-xs font-semibold text-[#087F5B]">
+                      <p className="text-xs font-semibold text-[#16803C]">
                         {activeAddress.label}
                       </p>
-                      <p className="text-sm font-bold text-[#17352B] leading-snug break-words">
+                      <p className="text-sm font-bold text-[#143321] leading-snug break-words">
                         {addressPrimaryLine}
                       </p>
                       {addressSecondaryLine && (
-                        <p className="text-xs text-slate-500 leading-snug break-words">
+                        <p className="text-xs text-slate-600 leading-snug break-words">
                           {addressSecondaryLine}
                         </p>
                       )}
@@ -667,20 +667,20 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => openAddressSheet('saved')}
-                    className="w-full min-[390px]:w-auto min-h-[42px] px-3.5 py-2 rounded-xl border border-[#087F5B]/25 bg-white hover:bg-[#EAF6F0]/60 text-xs font-semibold text-[#087F5B] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                    className="w-full min-[390px]:w-auto min-h-[42px] px-3.5 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-xs font-semibold text-[#0D3B20] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                   >
                     <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
                     <span>Change Address</span>
                   </button>
                 </div>
               ) : (
-                <div className="bg-white rounded-2xl border border-[#087F5B]/15 p-4 shadow-2xs flex flex-col min-[390px]:flex-row min-[390px]:items-center justify-between gap-3">
+                <div className="fixnow-glass-card rounded-2xl p-4 flex flex-col min-[390px]:flex-row min-[390px]:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-11 h-11 rounded-xl bg-[#EAF6F0] text-[#087F5B] flex items-center justify-center shrink-0">
+                    <span className="w-11 h-11 rounded-xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center shrink-0">
                       <Home className="w-5 h-5" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#17352B]">Add your service address</p>
+                      <p className="text-sm font-bold text-[#143321]">Add your service address</p>
                       <p className="text-xs text-slate-500">
                         Required so nearby verified technicians can reach you.
                       </p>
@@ -689,7 +689,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => openAddressSheet('new')}
-                    className="w-full min-[390px]:w-auto min-h-[42px] px-4 py-2 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                    className="w-full min-[390px]:w-auto min-h-[42px] px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Add Address</span>
@@ -701,8 +701,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
             {/* 4. Single Technician Selection Button */}
             <section aria-label="Choose Your Technician" className="space-y-2.5">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#087F5B] shrink-0" />
-                <h2 className="font-display text-sm sm:text-base font-semibold text-[#17352B]">
+                <Users className="w-4 h-4 text-[#16803C] shrink-0" />
+                <h2 className="font-display text-sm sm:text-base font-semibold text-[#143321]">
                   Choose Your Technician
                 </h2>
               </div>
@@ -710,7 +710,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setTechModalOpen(true)}
-                className="w-full min-h-[52px] px-4 sm:px-5 py-3 rounded-2xl bg-[#087F5B] hover:bg-[#066749] active:scale-[0.995] text-white text-[13px] min-[390px]:text-sm sm:text-[15px] font-semibold leading-snug shadow-xs inline-flex items-center justify-center gap-2.5 sm:gap-3 text-center transition-all"
+                className="w-full min-h-[52px] px-4 sm:px-5 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] active:scale-[0.995] text-white text-[13px] min-[390px]:text-sm sm:text-[15px] font-semibold leading-snug shadow-xs inline-flex items-center justify-center gap-2.5 sm:gap-3 text-center transition-all"
               >
                 <UserCheck className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0" />
                 <span>Choose a Specific Technician or Nearby</span>
@@ -744,7 +744,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
         >
           <div className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#17352B]">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#143321]">
                 Change Service
               </h2>
               <button
@@ -767,8 +767,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                     onClick={() => setServiceModalCategory(cat.id)}
                     className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                       active
-                        ? 'bg-[#087F5B] text-white'
-                        : 'bg-[#F8F7F2] text-[#17352B] hover:bg-[#EAF6F0]'
+                        ? 'bg-[#16803C] text-white'
+                        : 'bg-[#F8F7F2] text-[#143321] hover:bg-[#ECFDF3]'
                     }`}
                   >
                     {CATEGORY_DISPLAY_NAMES[cat.id]}
@@ -791,18 +791,18 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                       }}
                       className={`w-full p-3.5 rounded-2xl border text-left flex items-start justify-between gap-3 transition-colors ${
                         isCurrent
-                          ? 'bg-[#EAF6F0]/60 border-[#087F5B]'
-                          : 'bg-white border-[#087F5B]/12 hover:bg-[#F8F7F2]'
+                          ? 'bg-[#ECFDF3]/60 border-[#16803C]'
+                          : 'bg-white border-[#16803C]/12 hover:bg-[#F8F7F2]'
                       }`}
                     >
                       <div className="min-w-0 space-y-0.5">
-                        <p className="text-sm font-bold text-[#17352B]">{prob.name}</p>
+                        <p className="text-sm font-bold text-[#143321]">{prob.name}</p>
                         <p className="text-xs text-slate-500 line-clamp-2">
                           {prob.shortDescription}
                         </p>
                       </div>
                       {isCurrent && (
-                        <CheckCircle2 className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
+                        <CheckCircle2 className="w-4 h-4 text-[#16803C] shrink-0 mt-0.5" />
                       )}
                     </button>
                   );
@@ -817,14 +817,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   setServiceModalOpen(false);
                   onBrowseAllServices();
                 }}
-                className="text-xs font-semibold text-[#087F5B] hover:underline"
+                className="text-xs font-semibold text-[#16803C] hover:underline"
               >
                 Browse All Services
               </button>
               <button
                 type="button"
                 onClick={() => setServiceModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-xs font-semibold text-[#0D3B20] transition-colors"
               >
                 Close
               </button>
@@ -843,7 +843,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
         >
           <div className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#17352B]">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#143321]">
                 Service Address
               </h2>
               <button
@@ -863,8 +863,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   onClick={() => setAddressModalTab('saved')}
                   className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold transition-colors ${
                     addressModalTab === 'saved'
-                      ? 'bg-[#087F5B] text-white'
-                      : 'bg-[#F8F7F2] text-[#17352B] hover:bg-[#EAF6F0]'
+                      ? 'bg-[#16803C] text-white'
+                      : 'bg-[#F8F7F2] text-[#143321] hover:bg-[#ECFDF3]'
                   }`}
                 >
                   Saved Addresses ({savedAddresses.length})
@@ -874,8 +874,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   onClick={() => setAddressModalTab('new')}
                   className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     addressModalTab === 'new'
-                      ? 'bg-[#087F5B] text-white'
-                      : 'bg-[#F8F7F2] text-[#17352B] hover:bg-[#EAF6F0]'
+                      ? 'bg-[#16803C] text-white'
+                      : 'bg-[#F8F7F2] text-[#143321] hover:bg-[#ECFDF3]'
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -899,12 +899,12 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                         }}
                         className={`w-full p-4 rounded-2xl border text-left flex items-start justify-between gap-3 transition-colors ${
                           isSelected
-                            ? 'bg-[#EAF6F0]/60 border-[#087F5B] ring-1 ring-[#087F5B]/25'
-                            : 'bg-white border-[#087F5B]/15 hover:bg-[#F8F7F2]'
+                            ? 'bg-[#ECFDF3]/60 border-[#16803C] ring-1 ring-[#16803C]/25'
+                            : 'bg-white border-[#16803C]/15 hover:bg-[#F8F7F2]'
                         }`}
                       >
                         <div className="flex items-start gap-3 min-w-0">
-                          <span className="w-10 h-10 rounded-xl bg-[#EAF6F0] text-[#087F5B] flex items-center justify-center shrink-0">
+                          <span className="w-10 h-10 rounded-xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center shrink-0">
                             {addr.label.toLowerCase() === 'work' ? (
                               <Building2 className="w-5 h-5" />
                             ) : (
@@ -912,8 +912,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                             )}
                           </span>
                           <div className="min-w-0 space-y-0.5">
-                            <p className="text-xs font-semibold text-[#087F5B]">{addr.label}</p>
-                            <p className="text-sm font-bold text-[#17352B] break-words">
+                            <p className="text-xs font-semibold text-[#16803C]">{addr.label}</p>
+                            <p className="text-sm font-bold text-[#143321] break-words">
                               {[addr.houseOrApartment, addr.streetAndArea]
                                 .filter(Boolean)
                                 .join(', ') || addr.fullAddressLine}
@@ -924,7 +924,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                           </div>
                         </div>
                         {isSelected && (
-                          <CheckCircle2 className="w-5 h-5 text-[#087F5B] shrink-0 mt-0.5" />
+                          <CheckCircle2 className="w-5 h-5 text-[#16803C] shrink-0 mt-0.5" />
                         )}
                       </button>
                     );
@@ -933,7 +933,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               ) : (
                 <form onSubmit={handleSaveNewAddress} className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#17352B]">Address Label</span>
+                    <span className="text-xs font-semibold text-[#143321]">Address Label</span>
                     <div className="flex items-center gap-1.5">
                       {(['Home', 'Work', 'Other'] as const).map((lbl) => (
                         <button
@@ -942,8 +942,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                           onClick={() => setNewAddrLabel(lbl)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
                             newAddrLabel === lbl
-                              ? 'bg-[#087F5B] text-white'
-                              : 'bg-[#F8F7F2] text-[#17352B] border border-[#087F5B]/15'
+                              ? 'bg-[#16803C] text-white'
+                              : 'bg-[#F8F7F2] text-[#143321] border border-[#16803C]/15'
                           }`}
                         >
                           {lbl}
@@ -965,7 +965,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   <div>
                     <label
                       htmlFor="modal-addr-house"
-                      className="block text-xs font-semibold text-[#17352B] mb-1.5"
+                      className="block text-xs font-semibold text-[#143321] mb-1.5"
                     >
                       House / Apartment Number
                     </label>
@@ -975,14 +975,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                       value={newAddrHouse}
                       onChange={(e) => setNewAddrHouse(e.target.value)}
                       placeholder="e.g. House 42, Apt 3B"
-                      className="w-full h-11 px-3.5 rounded-xl border border-[#087F5B]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]/30 focus:border-[#087F5B]"
+                      className="w-full h-11 px-3.5 rounded-xl border border-[#16803C]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]/30 focus:border-[#16803C]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="modal-addr-street"
-                      className="block text-xs font-semibold text-[#17352B] mb-1.5"
+                      className="block text-xs font-semibold text-[#143321] mb-1.5"
                     >
                       Street &amp; Area
                     </label>
@@ -992,14 +992,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                       value={newAddrStreet}
                       onChange={(e) => setNewAddrStreet(e.target.value)}
                       placeholder="e.g. Street 5, DHA"
-                      className="w-full h-11 px-3.5 rounded-xl border border-[#087F5B]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]/30 focus:border-[#087F5B]"
+                      className="w-full h-11 px-3.5 rounded-xl border border-[#16803C]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]/30 focus:border-[#16803C]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="modal-addr-city"
-                      className="block text-xs font-semibold text-[#17352B] mb-1.5"
+                      className="block text-xs font-semibold text-[#143321] mb-1.5"
                     >
                       City
                     </label>
@@ -1007,7 +1007,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                       id="modal-addr-city"
                       value={newAddrCity}
                       onChange={(e) => setNewAddrCity(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-xl border border-[#087F5B]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]/30 focus:border-[#087F5B]"
+                      className="w-full h-11 px-3.5 rounded-xl border border-[#16803C]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]/30 focus:border-[#16803C]"
                     >
                       {SUPPORTED_CITIES.map((city) => (
                         <option key={city} value={city}>
@@ -1021,7 +1021,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                     <div>
                       <label
                         htmlFor="modal-addr-custom-city"
-                        className="block text-xs font-semibold text-[#17352B] mb-1.5"
+                        className="block text-xs font-semibold text-[#143321] mb-1.5"
                       >
                         City Name
                       </label>
@@ -1031,14 +1031,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                         value={newAddrCustomCity}
                         onChange={(e) => setNewAddrCustomCity(e.target.value)}
                         placeholder="Enter your city"
-                        className="w-full h-11 px-3.5 rounded-xl border border-[#087F5B]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]/30 focus:border-[#087F5B]"
+                        className="w-full h-11 px-3.5 rounded-xl border border-[#16803C]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]/30 focus:border-[#16803C]"
                       />
                     </div>
                   )}
 
                   <button
                     type="submit"
-                    className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#087F5B] hover:bg-[#066749] text-white text-sm font-semibold transition-colors"
+                    className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold transition-colors"
                   >
                     Save &amp; Use Address
                   </button>
@@ -1059,7 +1059,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
         >
           <div className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#17352B]">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#143321]">
                 Choose Your Technician
               </h2>
               <button
@@ -1082,16 +1082,16 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                 }}
                 className={`w-full p-4 rounded-2xl border text-left flex items-start justify-between gap-3 transition-colors ${
                   matchingMode === 'broadcast'
-                    ? 'bg-[#EAF6F0]/70 border-[#087F5B] ring-1 ring-[#087F5B]/25'
-                    : 'bg-white border-[#087F5B]/15 hover:bg-[#F8F7F2]'
+                    ? 'bg-[#ECFDF3]/70 border-[#16803C] ring-1 ring-[#16803C]/25'
+                    : 'bg-white border-[#16803C]/15 hover:bg-[#F8F7F2]'
                 }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-[#EAF6F0] text-[#087F5B] flex items-center justify-center shrink-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center shrink-0">
                     <Users className="w-5 h-5" />
                   </span>
                   <div className="min-w-0 space-y-0.5">
-                    <p className="text-sm font-bold text-[#17352B]">
+                    <p className="text-sm font-bold text-[#143321]">
                       Nearby Verified Technicians
                     </p>
                     <p className="text-xs text-slate-600 leading-relaxed">
@@ -1100,7 +1100,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   </div>
                 </div>
                 {matchingMode === 'broadcast' && (
-                  <CheckCircle2 className="w-5 h-5 text-[#087F5B] shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-5 h-5 text-[#16803C] shrink-0 mt-0.5" />
                 )}
               </button>
 
@@ -1110,14 +1110,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Specific Technician
                   </p>
-                  <span className="text-xs text-[#087F5B] font-medium tabular-nums">
+                  <span className="text-xs text-[#16803C] font-medium tabular-nums">
                     {eligibleVerifiedTechnicians.length} verified
                   </span>
                 </div>
 
                 {eligibleVerifiedTechnicians.length === 0 ? (
-                  <div className="p-4 rounded-2xl bg-[#F8F7F2] border border-[#087F5B]/10 text-xs text-slate-600 text-center space-y-1">
-                    <p className="font-semibold text-[#17352B]">
+                  <div className="p-4 rounded-2xl bg-[#F8F7F2] border border-[#16803C]/10 text-xs text-slate-600 text-center space-y-1">
+                    <p className="font-semibold text-[#143321]">
                       No verified specialists available for direct selection right now.
                     </p>
                     <p>Choose Nearby Verified Technicians above to receive quotes as soon as they come online.</p>
@@ -1138,8 +1138,8 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                           }}
                           className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors ${
                             isPicked
-                              ? 'bg-[#EAF6F0]/70 border-[#087F5B] ring-1 ring-[#087F5B]/25'
-                              : 'bg-white border-[#087F5B]/15 hover:bg-[#F8F7F2]'
+                              ? 'bg-[#ECFDF3]/70 border-[#16803C] ring-1 ring-[#16803C]/25'
+                              : 'bg-white border-[#16803C]/15 hover:bg-[#F8F7F2]'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -1149,9 +1149,9 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                               size="md"
                             />
                             <div className="min-w-0 space-y-0.5">
-                              <p className="text-sm font-bold text-[#17352B] truncate inline-flex items-center gap-1">
+                              <p className="text-sm font-bold text-[#143321] truncate inline-flex items-center gap-1">
                                 <span>{tech.fullName}</span>
-                                <ShieldCheck className="w-3.5 h-3.5 text-[#087F5B] shrink-0" />
+                                <ShieldCheck className="w-3.5 h-3.5 text-[#16803C] shrink-0" />
                               </p>
                               <p className="text-xs text-slate-500 truncate tabular-nums">
                                 {tech.area}
@@ -1167,7 +1167,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                             </div>
                           </div>
                           {isPicked && (
-                            <CheckCircle2 className="w-5 h-5 text-[#087F5B] shrink-0" />
+                            <CheckCircle2 className="w-5 h-5 text-[#16803C] shrink-0" />
                           )}
                         </button>
                       );

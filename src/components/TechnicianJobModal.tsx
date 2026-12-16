@@ -11,7 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { GpsMapMarkerItem, LiveGpsMap } from './LiveGpsMap';
+import { OsmLeafletMap, OsmMapMarker } from './OsmLeafletMap';
 import { MapsGroundingPanel } from './MapsGroundingPanel';
 import { TechnicianReviewCard } from './TechnicianReviewCard';
 import { useAuth } from '../context/AuthContext';
@@ -25,6 +25,7 @@ interface TechnicianJobModalProps {
   request: ServiceRequest | null;
   defaultRate: number;
   onClose: () => void;
+  onOpenNavigation?: (requestId: string) => void;
 }
 
 const PROGRESS_LABELS: Record<ServiceRequest['status'], string> = {
@@ -44,6 +45,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
   request,
   defaultRate,
   onClose,
+  onOpenNavigation,
 }) => {
   const { currentUser, dbState, updateJobProgress, submitJobEstimate, updateLocation } = useAuth();
   const technician = currentUser as Technician;
@@ -72,31 +74,25 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
     }
   }, [request?.id, request?.agreedRate, defaultRate]);
 
-  const jobMarkers: GpsMapMarkerItem[] = useMemo(() => {
+  const osmMarkers: OsmMapMarker[] = useMemo(() => {
     if (!request) return [];
-    const items: GpsMapMarkerItem[] = [];
+    const items: OsmMapMarker[] = [];
     if (request.location) {
       items.push({
         id: `cust-${request.id}`,
         kind: 'customer',
         position: { lat: request.location.lat, lng: request.location.lng },
-        title: `${request.customerName} (Destination)`,
-        subtitle: request.addressLine ? `${request.addressLine}, ${request.area}` : request.area,
-        updatedAt: request.location.updatedAt,
+        label: 'Customer Location',
+        sublabel: request.addressLine ? `${request.addressLine}, ${request.area}` : request.area,
       });
     }
     if (technician?.location) {
-      const distKm = request.location
-        ? calculateHaversineKm(request.location, technician.location)
-        : undefined;
       items.push({
         id: `tech-self-${technician.id}`,
-        kind: 'technician_online',
+        kind: 'technician',
         position: { lat: technician.location.lat, lng: technician.location.lng },
-        title: `${technician.fullName} (Your GPS)`,
-        subtitle: technician.area,
-        distanceKm: distKm,
-        updatedAt: technician.location.updatedAt,
+        label: 'Your Position',
+        sublabel: technician.area,
       });
     }
     return items;
@@ -268,7 +264,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
                   type="button"
                   disabled={insightLoading}
                   onClick={() => void handleLookupCustomerArea()}
-                  className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 min-h-[40px] inline-flex items-center justify-center text-center"
+                  className="px-3 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-xs font-semibold text-[#0D3B20] min-h-[40px] inline-flex items-center justify-center text-center transition-colors"
                 >
                   Area & Supply Context
                 </button>
@@ -276,7 +272,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
                   type="button"
                   disabled={geo.status === 'locating'}
                   onClick={() => void handleRefreshMyGps()}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
+                  className="px-3.5 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[40px] transition-colors"
                 >
                   <LocateFixed className="w-3.5 h-3.5 shrink-0" />
                   <span>{geo.status === 'locating' ? 'Updating...' : 'Update My GPS'}</span>
@@ -290,13 +286,27 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               </p>
             )}
 
-            <LiveGpsMap
-              markers={jobMarkers}
+            <OsmLeafletMap
+              markers={osmMarkers}
               center={request.location ? { lat: request.location.lat, lng: request.location.lng } : null}
               heightClassName="h-[230px]"
-              emptyStateLabel="Update your GPS or ask customer to share GPS pin"
-              focusKey={`job-${request.id}`}
             />
+
+            {onOpenNavigation &&
+              request.status !== 'completed' &&
+              request.status !== 'cancelled' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenNavigation(request.id);
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs"
+                >
+                  <Navigation className="w-4 h-4 shrink-0" />
+                  <span>Open Live OpenStreetMap Navigation</span>
+                </button>
+              )}
 
             <MapsGroundingPanel
               insight={areaInsight}
@@ -310,7 +320,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
           {/* Valid State-Machine Action Area */}
           {request.status === 'assigned' && (
             <div className="rounded-2xl border border-slate-200 p-5 space-y-3 bg-white">
-              <h3 className="font-display text-sm font-bold text-[#0B1B36]">
+              <h3 className="font-display text-sm font-bold text-[#0D3B20]">
                 Step 1: Dispatch to Customer Location
               </h3>
               <p className="text-xs text-slate-600">
@@ -319,9 +329,9 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleProgress('travelling')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-2"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2"
               >
-                <Navigation className="w-4 h-4 text-emerald-300 shrink-0" />
+                <Navigation className="w-4 h-4 text-emerald-100 shrink-0" />
                 <span>Start Travelling</span>
               </button>
             </div>
@@ -338,7 +348,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleProgress('arrived')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-2"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
               >
                 <MapPin className="w-4 h-4 shrink-0" />
                 <span>Mark Arrived at Location</span>
@@ -441,7 +451,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
               >
                 Submit Estimate to Customer
               </button>
@@ -475,7 +485,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleProgress('in_progress')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-2"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
               >
                 <Hammer className="w-4 h-4 shrink-0" />
                 <span>Start Repair Work</span>
@@ -494,7 +504,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleProgress('completed')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-2"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Complete Service</span>
@@ -566,7 +576,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-[#0D3B20] text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center transition-colors"
           >
             Close
           </button>

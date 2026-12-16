@@ -306,10 +306,10 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6">
           {createdRequest ? (
             <div className="space-y-6">
-              <div className="p-5 rounded-2xl bg-[#0B1B36] text-white space-y-2">
+              <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0C4A23] to-[#16803C] text-white space-y-2 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-emerald-300">{createdRequest.id}</span>
-                  <span className="text-xs font-semibold capitalize text-emerald-300">
+                  <span className="font-mono text-xs text-emerald-200">{createdRequest.id}</span>
+                  <span className="text-xs font-semibold capitalize text-emerald-200">
                     {createdRequest.urgency} priority
                   </span>
                 </div>
@@ -427,14 +427,14 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center text-center"
+                  className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-xs font-semibold text-[#0D3B20] inline-flex items-center justify-center text-center transition-colors"
                 >
                   Back to Dashboard
                 </button>
                 <button
                   type="button"
                   onClick={() => onCreatedAndTrack(createdRequest)}
-                  className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-2"
+                  className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
                 >
                   <span>Track Request & Live GPS</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
@@ -582,7 +582,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                         type="button"
                         disabled={groundingLoading || (!requestLocation && !area.trim())}
                         onClick={() => void runGroundingLookup(requestLocation, area)}
-                        className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-xs font-semibold text-slate-700 min-h-[40px] inline-flex items-center justify-center text-center"
+                        className="px-3 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] disabled:opacity-50 text-xs font-semibold text-[#0D3B20] min-h-[40px] inline-flex items-center justify-center text-center transition-colors"
                       >
                         Verify Area
                       </button>
@@ -590,7 +590,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                         type="button"
                         disabled={geo.status === 'locating' || trackingAddress}
                         onClick={() => void handleDetectGps()}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
+                        className="px-3.5 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[40px] transition-colors"
                       >
                         <LocateFixed className="w-3.5 h-3.5 shrink-0" />
                         <span>{geo.status === 'locating' || trackingAddress ? 'Tracking...' : 'Track Address'}</span>
@@ -675,15 +675,15 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                     onClick={() => setUrgency('normal')}
                     className={`p-3.5 rounded-xl border text-left transition-colors min-h-[56px] ${
                       urgency === 'normal'
-                        ? 'bg-[#0B1B36] border-[#0B1B36] text-white'
-                        : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                        ? 'bg-[#16803C] border-[#16803C] text-white'
+                        : 'bg-white border-slate-200 text-slate-800 hover:bg-[#ECFDF3]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold">Normal Priority</span>
-                      {urgency === 'normal' && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                      {urgency === 'normal' && <CheckCircle2 className="w-4 h-4 text-emerald-200" />}
                     </div>
-                    <p className={`text-[11px] mt-1 ${urgency === 'normal' ? 'text-slate-300' : 'text-slate-500'}`}>
+                    <p className={`text-[11px] mt-1 ${urgency === 'normal' ? 'text-emerald-100' : 'text-slate-500'}`}>
                       Standard queue dispatch
                     </p>
                   </button>
@@ -715,14 +715,14 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center text-center"
+                  className="w-full sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl border border-[#16803C] bg-white text-xs font-semibold text-[#0D3B20] hover:bg-[#ECFDF3] inline-flex items-center justify-center text-center"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center text-center transition-colors"
+                  className="w-full sm:flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
                 >
                   {submitting ? 'Dispatching to Nearby Pros...' : 'Send Request to Nearby Technicians'}
                 </button>

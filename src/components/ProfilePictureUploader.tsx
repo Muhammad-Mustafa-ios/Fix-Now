@@ -48,8 +48,8 @@ export const ProfilePictureUploader: React.FC<ProfilePictureUploaderProps> = ({
     <div
       className={`${
         compact
-          ? 'p-3.5 rounded-2xl bg-slate-50 border border-slate-200'
-          : 'bg-white rounded-2xl border border-slate-200 p-5 sm:p-6'
+          ? 'p-3.5 rounded-2xl fixnow-mint-glass'
+          : 'fixnow-glass-card rounded-2xl p-5 sm:p-6'
       } space-y-3`}
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -78,7 +78,7 @@ export const ProfilePictureUploader: React.FC<ProfilePictureUploaderProps> = ({
             type="button"
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
-            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
+            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
           >
             <Camera className="w-3.5 h-3.5 shrink-0" />
             <span>{busy ? 'Processing...' : imageUrl ? 'Change Photo' : 'Upload Photo'}</span>
@@ -92,7 +92,7 @@ export const ProfilePictureUploader: React.FC<ProfilePictureUploaderProps> = ({
                 setError(null);
                 onChange(null);
               }}
-              className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
+              className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-[#0D3B20] text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px] transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
               <span>Remove</span>

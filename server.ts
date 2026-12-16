@@ -147,19 +147,317 @@ interface MapsGroundRequestBody {
   categoryName?: string;
 }
 
+const ROAD_GRAPH_PATH = path.resolve(
+  process.cwd(),
+  'public/data/islamabad_rawalpindi_road_graph.json'
+);
+
+const ISLAMABAD_RAWALPINDI_COVERAGE = {
+  region: 'Islamabad and Rawalpindi, Pakistan',
+  bounds: {
+    minLat: 33.48,
+    maxLat: 33.76,
+    minLng: 72.88,
+    maxLng: 73.24,
+  },
+};
+
+const inMemoryTrackingLocations = new Map<
+  string,
+  { customer?: Record<string, unknown>; technician?: Record<string, unknown> }
+>();
+const inMemoryTrackingSessions = new Map<string, Record<string, unknown>>();
+const inMemoryNotifications = new Map<string, Array<Record<string, unknown>>>();
+const inMemoryPushTokens = new Map<string, Array<Record<string, unknown>>>();
+
+const SERVER_STARTED_AT = new Date().toISOString();
+const DEPLOY_COMMIT_SHA =
+  process.env.RENDER_GIT_COMMIT ||
+  process.env.RAILWAY_GIT_COMMIT_SHA ||
+  process.env.GITHUB_SHA ||
+  process.env.FLY_IMAGE_REF ||
+  process.env.K_REVISION ||
+  undefined;
+
+function isAllowedOrigin(origin: string): boolean {
+  if (
+    origin === 'capacitor://localhost' ||
+    origin === 'ionic://localhost' ||
+    origin === 'https://localhost' ||
+    origin === 'http://localhost' ||
+    origin.startsWith('http://localhost:') ||
+    origin.startsWith('http://127.0.0.1:')
+  ) {
+    return true;
+  }
+  const configured = [
+    process.env.ALLOWED_ORIGINS || '',
+    process.env.CAPACITOR_SERVER_URL || '',
+    process.env.RENDER_EXTERNAL_URL || '',
+    process.env.APP_URL || '',
+  ]
+    .join(',')
+    .split(',')
+    .map((item) => item.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  const normalized = origin.replace(/\/+$/, '');
+  return configured.includes(normalized);
+}
+
 async function startServer() {
   await ensureCppBinaryCompiled();
 
   const app = express();
-  app.use(express.json({ limit: '256kb' }));
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '512kb' }));
+
+  app.use('/api', (req: Request, res: Response, next) => {
+    const origin = req.headers.origin;
+    if (origin && isAllowedOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       dsaEngineReady: cppBinaryReady,
       mapsGroundingReady: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      roadGraphReady: fs.existsSync(ROAD_GRAPH_PATH),
       engine: 'cpp17-fixnow-dsa',
+      environment: process.env.NODE_ENV || 'development',
+      startedAt: SERVER_STARTED_AT,
+      commitSha: DEPLOY_COMMIT_SHA,
     });
+  });
+
+  app.get('/api/routing/graph-status', (_req: Request, res: Response) => {
+    const exists = fs.existsSync(ROAD_GRAPH_PATH);
+    if (!exists) {
+      res.json({
+        ready: false,
+        status: 'awaiting_osm_import',
+        ...ISLAMABAD_RAWALPINDI_COVERAGE,
+        message:
+          'Regional OpenStreetMap road extract for Islamabad & Rawalpindi has not been imported yet. Run scripts/prepare_osm_road_graph.mjs with a local OSM extract.',
+      });
+      return;
+    }
+
+    try {
+      const stat = fs.statSync(ROAD_GRAPH_PATH);
+      res.json({
+        ready: true,
+        status: 'ready',
+        ...ISLAMABAD_RAWALPINDI_COVERAGE,
+        fileSizeBytes: stat.size,
+      });
+    } catch {
+      res.status(500).json({
+        ready: false,
+        status: 'error',
+        ...ISLAMABAD_RAWALPINDI_COVERAGE,
+      });
+    }
+  });
+
+  app.get('/api/routing/graph', (_req: Request, res: Response) => {
+    if (!fs.existsSync(ROAD_GRAPH_PATH)) {
+      res.json({
+        status: 'awaiting_osm_import',
+        ...ISLAMABAD_RAWALPINDI_COVERAGE,
+        message:
+          'Regional OpenStreetMap road graph for Islamabad & Rawalpindi has not been imported yet.',
+      });
+      return;
+    }
+
+    try {
+      const raw = fs.readFileSync(ROAD_GRAPH_PATH, 'utf8');
+      const graph = JSON.parse(raw);
+      res.json({
+        status: 'ready',
+        graph,
+      });
+    } catch {
+      res.status(500).json({
+        status: 'error',
+        message: 'Failed to parse pre-processed regional road graph JSON.',
+      });
+    }
+  });
+
+  app.get('/api/tracking/bookings/:bookingId', (req: Request, res: Response) => {
+    const bookingId = sanitizeField(req.params.bookingId, 80);
+    if (!bookingId) {
+      res.status(400).json({ error: 'Booking ID is required.' });
+      return;
+    }
+    res.json({
+      bookingId,
+      liveLocations: inMemoryTrackingLocations.get(bookingId) || {},
+      routeSession: inMemoryTrackingSessions.get(bookingId) || null,
+    });
+  });
+
+  app.put('/api/tracking/locations/:bookingId', (req: Request, res: Response) => {
+    const bookingId = sanitizeField(req.params.bookingId, 80);
+    const body = (req.body || {}) as {
+      role?: string;
+      node?: Record<string, unknown>;
+    };
+    const role = body.role === 'customer' || body.role === 'technician' ? body.role : null;
+    if (!bookingId || !role || !body.node || typeof body.node !== 'object') {
+      res.status(400).json({ error: 'Valid bookingId, role, and location node are required.' });
+      return;
+    }
+
+    const lat = Number(body.node.lat);
+    const lng = Number(body.node.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      res.status(400).json({ error: 'Valid lat/lng coordinates are required.' });
+      return;
+    }
+
+    const current = inMemoryTrackingLocations.get(bookingId) || {};
+    const updated = {
+      ...current,
+      [role]: body.node,
+    };
+    inMemoryTrackingLocations.set(bookingId, updated);
+    res.json({ ok: true, bookingId, liveLocations: updated });
+  });
+
+  app.put('/api/tracking/sessions/:bookingId', (req: Request, res: Response) => {
+    const bookingId = sanitizeField(req.params.bookingId, 80);
+    const body = (req.body || {}) as { session?: Record<string, unknown> };
+    if (!bookingId || !body.session || typeof body.session !== 'object') {
+      res.status(400).json({ error: 'Valid bookingId and route session payload are required.' });
+      return;
+    }
+    inMemoryTrackingSessions.set(bookingId, body.session);
+    res.json({ ok: true, bookingId, routeSession: body.session });
+  });
+
+  app.get('/api/notifications/:userId', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    if (!userId) {
+      res.status(400).json({ error: 'User ID is required.' });
+      return;
+    }
+    const items = inMemoryNotifications.get(userId) || [];
+    res.json({
+      userId,
+      notifications: items,
+      unreadCount: items.filter((n) => n.read !== true).length,
+    });
+  });
+
+  app.post('/api/notifications/:userId', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    const body = (req.body || {}) as { notification?: Record<string, unknown> };
+    const notification = body.notification;
+    if (!userId || !notification || typeof notification !== 'object') {
+      res.status(400).json({ error: 'Valid userId and notification object are required.' });
+      return;
+    }
+    const list = [...(inMemoryNotifications.get(userId) || [])];
+    const dedupeKey = typeof notification.dedupeKey === 'string' ? notification.dedupeKey : '';
+    if (dedupeKey && list.some((n) => n.dedupeKey === dedupeKey)) {
+      res.json({ ok: true, deduplicated: true, notifications: list });
+      return;
+    }
+    if (typeof notification.id === 'string' && list.some((n) => n.id === notification.id)) {
+      res.json({ ok: true, deduplicated: true, notifications: list });
+      return;
+    }
+    list.unshift({ ...notification, userId });
+    inMemoryNotifications.set(userId, list.slice(0, 200));
+    res.json({ ok: true, notifications: inMemoryNotifications.get(userId) });
+  });
+
+  app.patch('/api/notifications/:userId/read-all', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    if (!userId) {
+      res.status(400).json({ error: 'User ID is required.' });
+      return;
+    }
+    const list = (inMemoryNotifications.get(userId) || []).map((n) => ({ ...n, read: true }));
+    inMemoryNotifications.set(userId, list);
+    res.json({ ok: true, notifications: list });
+  });
+
+  app.patch('/api/notifications/:userId/:notificationId/read', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    const notificationId = sanitizeField(req.params.notificationId, 100);
+    if (!userId || !notificationId) {
+      res.status(400).json({ error: 'Valid userId and notificationId are required.' });
+      return;
+    }
+    const list = (inMemoryNotifications.get(userId) || []).map((n) =>
+      n.id === notificationId ? { ...n, read: true } : n
+    );
+    inMemoryNotifications.set(userId, list);
+    res.json({ ok: true, notifications: list });
+  });
+
+  app.delete('/api/notifications/:userId/:notificationId', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    const notificationId = sanitizeField(req.params.notificationId, 100);
+    if (!userId || !notificationId) {
+      res.status(400).json({ error: 'Valid userId and notificationId are required.' });
+      return;
+    }
+    const list = (inMemoryNotifications.get(userId) || []).filter((n) => n.id !== notificationId);
+    inMemoryNotifications.set(userId, list);
+    res.json({ ok: true, notifications: list });
+  });
+
+  app.get('/api/push/tokens/:userId', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    if (!userId) {
+      res.status(400).json({ error: 'User ID is required.' });
+      return;
+    }
+    res.json({ userId, tokens: inMemoryPushTokens.get(userId) || [] });
+  });
+
+  app.put('/api/push/tokens/:userId', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    const body = (req.body || {}) as { record?: Record<string, unknown> };
+    const record = body.record;
+    if (!userId || !record || typeof record !== 'object' || typeof record.token !== 'string') {
+      res.status(400).json({ error: 'Valid userId and push token record are required.' });
+      return;
+    }
+    const list = [...(inMemoryPushTokens.get(userId) || [])].filter(
+      (item) => item.id !== record.id && item.token !== record.token
+    );
+    list.unshift({ ...record, userId });
+    inMemoryPushTokens.set(userId, list.slice(0, 20));
+    res.json({ ok: true, tokens: inMemoryPushTokens.get(userId) });
+  });
+
+  app.delete('/api/push/tokens/:userId/:tokenId', (req: Request, res: Response) => {
+    const userId = sanitizeField(req.params.userId, 80);
+    const tokenId = sanitizeField(req.params.tokenId, 100);
+    if (!userId || !tokenId) {
+      res.status(400).json({ error: 'Valid userId and tokenId are required.' });
+      return;
+    }
+    const list = (inMemoryPushTokens.get(userId) || []).filter((item) => item.id !== tokenId);
+    inMemoryPushTokens.set(userId, list);
+    res.json({ ok: true, tokens: list });
   });
 
   app.post('/api/maps/ground', async (req: Request, res: Response) => {
@@ -519,7 +817,13 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const distIndexPath = path.join(distDir, 'index.html');
+  const isProductionMode =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.npm_lifecycle_event === 'start' && fs.existsSync(distIndexPath));
+
+  if (!isProductionMode) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -527,10 +831,36 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      '/assets/aistudio',
+      express.static(path.join(distDir, 'assets', 'aistudio'), {
+        maxAge: '1d',
+      })
+    );
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.sendFile(distIndexPath);
     });
   }
 

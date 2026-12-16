@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, IdCard, LocateFixed, MapPin, ShieldCheck, Trash2, Upload } from 'lucide-react';
-import { BrandMark } from '../components/BrandMark';
+import { BrandMark, FIXNOW_TAGLINE } from '../components/BrandMark';
 import { GpsMapMarkerItem, LiveGpsMap } from '../components/LiveGpsMap';
 import { ProfilePictureUploader } from '../components/ProfilePictureUploader';
 import { useAuth } from '../context/AuthContext';
@@ -218,23 +218,23 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
   const showModeToggle = selectedRole !== 'admin' || !hasAdminAccount;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <header className="h-16 px-5 lg:px-10 bg-white border-b border-slate-200 flex items-center justify-between">
+    <div className="min-h-screen bg-transparent flex flex-col text-[#143321]">
+      <header className="sticky top-0 z-20 h-16 px-5 lg:px-10 fixnow-glass-bar border-b flex items-center justify-between">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 min-h-[44px] px-2 -ml-2"
+          className="inline-flex items-center gap-2 text-sm font-medium text-[#143321] hover:text-[#16803C] min-h-[44px] px-2 -ml-2"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Roles</span>
         </button>
-        <BrandMark size="sm" />
+        <BrandMark size="sm" showTagline taglineClassName="hidden sm:block" />
         <div className="w-16" aria-hidden="true" />
       </header>
 
       <main className="flex-1 max-w-xl w-full mx-auto px-4 sm:px-5 py-8 lg:py-12 flex flex-col justify-center">
-        <section className="w-full bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs">
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl mb-6">
+        <section className="w-full fixnow-glass-card rounded-2xl p-6 sm:p-8">
+          <div className="grid grid-cols-3 gap-1 p-1 bg-[#DCFCE7]/60 border border-white/65 rounded-xl mb-6">
             {(['customer', 'technician', 'admin'] as UserRole[]).map((role) => (
               <button
                 key={role}
@@ -246,10 +246,10 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     onChangeMode(hasAdminAccount ? 'login' : 'register');
                   }
                 }}
-                className={`py-2 px-2 sm:px-3 rounded-lg text-xs font-semibold capitalize transition-colors min-h-[40px] inline-flex items-center justify-center text-center ${
+                className={`py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold capitalize transition-colors min-h-[40px] inline-flex items-center justify-center text-center ${
                   selectedRole === role
-                    ? 'bg-white text-[#0B1B36] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#16803C] text-white shadow-xs'
+                    : 'text-[#143321] hover:bg-white/55'
                 }`}
               >
                 {role}
@@ -259,7 +259,10 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36]">
+              <p className="text-[11px] font-semibold text-[#16803C] tracking-tight mb-1">
+                {FIXNOW_TAGLINE}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
                 {effectiveMode === 'login'
                   ? `Sign in as ${selectedRole}`
                   : selectedRole === 'admin'
@@ -316,7 +319,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                  className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                 />
               </div>
 
@@ -332,7 +335,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Minimum 6 characters"
-                    className="w-full h-11 pl-3.5 pr-11 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                   />
                   <button
                     type="button"
@@ -347,7 +350,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-sm font-semibold inline-flex items-center justify-center text-center transition-colors mt-2"
+                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors mt-2"
               >
                 Sign In
               </button>
@@ -366,7 +369,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Enter your full name"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
@@ -380,7 +383,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+92 300-0000000"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
@@ -397,7 +400,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
@@ -411,20 +414,20 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={area}
                     onChange={(e) => setArea(e.target.value)}
                     placeholder="Enter your area and city"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
 
               {/* Live GPS Address Auto-Fill & Optional Map Pin */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="p-4 rounded-2xl fixnow-mint-glass space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold text-[#0B1B36] inline-flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                    <p className="text-xs font-bold text-[#0D3B20] inline-flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#16803C]" />
                       <span>Track Address Automatically</span>
                     </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-[11px] text-slate-600 mt-0.5">
                       {gpsLocation
                         ? `Tracked at ${formatCoordinates(gpsLocation.lat, gpsLocation.lng)}`
                         : 'Auto-fill your area and street address using your live GPS location.'}
@@ -434,7 +437,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowMapPicker((p) => !p)}
-                      className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 min-h-[42px] inline-flex items-center justify-center text-center"
+                      className="px-3 py-2 rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-xs font-semibold text-[#0D3B20] min-h-[42px] inline-flex items-center justify-center text-center"
                     >
                       {showMapPicker ? 'Hide Map' : 'Pin on Map'}
                     </button>
@@ -442,7 +445,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                       type="button"
                       disabled={geo.status === 'locating' || trackingAddress}
                       onClick={() => void handleDetectGps()}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[42px]"
+                      className="px-3.5 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[42px]"
                     >
                       <LocateFixed className="w-3.5 h-3.5 shrink-0" />
                       <span>{geo.status === 'locating' || trackingAddress ? 'Tracking...' : 'Track Address'}</span>
@@ -506,7 +509,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={addressLine}
                     onChange={(e) => setAddressLine(e.target.value)}
                     placeholder="House, Street, Sector or Block"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               )}
@@ -522,14 +525,14 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={department}
                     onChange={(e) => setDepartment(e.target.value)}
                     placeholder="Operations & Quality"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               )}
 
               {selectedRole === 'technician' && (
-                <div className="space-y-4 pt-2 border-t border-slate-100">
-                  <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 space-y-3">
+                <div className="space-y-4 pt-2 border-t border-white/60">
+                  <div className="p-4 rounded-2xl fixnow-mint-glass space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold text-[#0B1B36] inline-flex items-center gap-1.5">
@@ -557,7 +560,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                           onChange={(e) => setCnicNumber(formatCnicInput(e.target.value))}
                           placeholder="35202-1234567-1"
                           maxLength={15}
-                          className="w-full h-11 pl-10 pr-3.5 rounded-xl border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          className="w-full h-11 pl-10 pr-3.5 rounded-xl border border-[#16803C]/25 bg-white/80 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         />
                       </div>
                     </div>
@@ -578,7 +581,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                           <button
                             type="button"
                             onClick={() => cnicFileInputRef.current?.click()}
-                            className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
+                            className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-white/80 border border-white/75 hover:bg-white text-xs font-semibold text-slate-800 inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
                           >
                             <Upload className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                             <span>{cnicImage ? 'Replace CNIC Photo' : 'Upload CNIC Photo'}</span>
@@ -587,7 +590,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                             <button
                               type="button"
                               onClick={() => setCnicImage(undefined)}
-                              className="px-3 py-2 rounded-xl border border-rose-200 bg-white text-rose-700 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
+                              className="px-3 py-2 rounded-xl border border-rose-200 bg-white/80 text-rose-700 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 min-h-[40px]"
                             >
                               <Trash2 className="w-3.5 h-3.5 shrink-0" />
                               <span>Remove</span>
@@ -604,7 +607,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                         <img
                           src={cnicImage}
                           alt="CNIC preview"
-                          className="w-full max-h-36 object-contain rounded-xl border border-slate-200 bg-white p-1"
+                          className="w-full max-h-36 object-contain rounded-xl border border-white/65 bg-white/75 p-1"
                         />
                       )}
                     </div>
@@ -623,8 +626,8 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                             onClick={() => toggleCategory(cat.id)}
                             className={`px-3 py-2.5 rounded-xl border text-center text-xs font-semibold transition-colors min-h-[48px] inline-flex items-center justify-center ${
                               checked
-                                ? 'bg-emerald-50 border-emerald-700 text-emerald-950'
-                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                ? 'bg-[#DCFCE7]/80 border-[#16803C] text-[#0D3B20]'
+                                : 'bg-white/65 border-white/70 text-[#143321] hover:bg-white/85'
                             }`}
                           >
                             {cat.name}
@@ -649,11 +652,11 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                               key={skill}
                               type="button"
                               onClick={() => toggleSkill(skill)}
-                              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors min-h-[38px] inline-flex items-center justify-center text-center ${
-                                active
-                                  ? 'bg-[#0B1B36] border-[#0B1B36] text-white'
-                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                              }`}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors min-h-[38px] inline-flex items-center justify-center text-center ${
+                              active
+                                ? 'bg-[#16803C] border-[#16803C] text-white'
+                                : 'bg-white/70 border-white/75 text-[#143321] hover:bg-[#DCFCE7]/70'
+                            }`}
                             >
                               {skill}
                             </button>
@@ -663,7 +666,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label htmlFor="reg-exp" className="block text-xs font-semibold text-slate-700 mb-1.5">
                         Experience (Years)
@@ -675,7 +678,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                         max={50}
                         value={experienceYears}
                         onChange={(e) => setExperienceYears(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                     <div>
@@ -689,7 +692,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                         max={25000}
                         value={hourlyRate}
                         onChange={(e) => setHourlyRate(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                   </div>
@@ -704,7 +707,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
                       placeholder="Brief overview of your residential repair experience."
-                      className="w-full p-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full p-3 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 </div>
@@ -722,7 +725,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 6 characters"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
@@ -736,14 +739,14 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center justify-center text-center transition-colors"
+                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
               >
                 {selectedRole === 'technician'
                   ? 'Submit for CNIC Verification'

@@ -1,4 +1,5 @@
 import { MatchingCandidate, ServiceCategoryId, Technician } from '../types/fixnow';
+import { apiUrl } from '../utils/apiUrl';
 
 export interface DsaMatchResponse {
   candidates: MatchingCandidate[] | null;
@@ -74,7 +75,7 @@ export async function matchTechniciansViaCppEngine(params: {
   const timeout = window.setTimeout(() => controller.abort(), 3500);
 
   try {
-    const response = await fetch('/api/dsa/match', {
+    const response = await fetch(apiUrl('/api/dsa/match'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,

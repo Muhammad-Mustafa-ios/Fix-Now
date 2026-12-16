@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  Bell,
   Briefcase,
   CheckCircle2,
   ClipboardCheck,
@@ -29,7 +30,9 @@ import { useAuth } from '../context/AuthContext';
 import { formatPKR } from '../data/servicesCatalog';
 import { useGeolocation } from '../hooks/useGeolocation';
 import { reverseGeocodeAddress } from '../services/mapsGroundingClient';
-import { AvailabilityStatus, JobAssignment, ServiceRequest, Technician, TechnicianTab } from '../types/fixnow';
+import { TechnicianNavigationScreen } from './TechnicianNavigationScreen';
+import { TechnicianNotificationsScreen } from './TechnicianNotificationsScreen';
+import { AppNotification, AvailabilityStatus, JobAssignment, ServiceRequest, Technician, TechnicianTab } from '../types/fixnow';
 import { formatCnicInput, maskCnic } from '../utils/cnic';
 import { calculateHaversineKm, estimateTravelMinutes, formatCoordinates, formatDistanceKm } from '../utils/geo';
 import { processImageUpload } from '../utils/imageUpload';
@@ -38,6 +41,7 @@ const TECHNICIAN_NAV: NavDestination[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'offers', label: 'Job Offers', icon: Briefcase },
   { id: 'active', label: 'My Jobs', icon: ClipboardCheck },
+  { id: 'notifications', label: 'Alerts', icon: Bell },
   { id: 'profile', label: 'Profile', icon: User },
 ];
 
@@ -45,6 +49,8 @@ export const TechnicianDashboard: React.FC = () => {
   const {
     currentUser,
     dbState,
+    userNotifications,
+    unreadCount,
     setTechnicianAvailability,
     updateProfile,
     updateProfilePicture,
@@ -52,6 +58,9 @@ export const TechnicianDashboard: React.FC = () => {
     updateLocation,
     submitTechnicianRateOffer,
     respondToJobOffer,
+    markNotificationRead,
+    markAllNotificationsRead,
+    deleteNotification,
   } = useAuth();
   const technician = currentUser as Technician;
 
@@ -70,6 +79,7 @@ export const TechnicianDashboard: React.FC = () => {
   const [rejectingOfferId, setRejectingOfferId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [navigatingJobId, setNavigatingJobId] = useState<string | null>(null);
 
   const [profileName, setProfileName] = useState(technician.fullName);
   const [profilePhone, setProfilePhone] = useState(technician.phone);
@@ -351,6 +361,41 @@ export const TechnicianDashboard: React.FC = () => {
     });
   };
 
+  const handleOpenTechnicianNotification = (item: AppNotification) => {
+    markNotificationRead(item.id);
+
+    if (item.actionRoute === 'tech_profile' || item.eventType === 'verification_status_updated') {
+      setActiveTab('profile');
+      return;
+    }
+
+    if (
+      item.actionRoute === 'tech_offers' ||
+      item.eventType === 'nearby_service_request' ||
+      item.eventType === 'new_booking_assignment' ||
+      item.eventType === 'customer_counter_offer' ||
+      item.eventType === 'customer_cancelled_booking'
+    ) {
+      setActiveTab('offers');
+      return;
+    }
+
+    if (item.actionRoute === 'tech_navigate' && item.requestId) {
+      setNavigatingJobId(item.requestId);
+      setActiveTab('navigate');
+      return;
+    }
+
+    if (item.requestId) {
+      setActiveTab('active');
+      const matchingJob = dbState.requests.find((r) => r.id === item.requestId);
+      setJobsSegment(matchingJob?.status === 'completed' ? 'history' : 'active');
+      if (matchingJob) {
+        setSelectedJobId(matchingJob.id);
+      }
+    }
+  };
+
   const primaryCtaLabel =
     pendingOffers.length > 0 ? `Job Offers (${pendingOffers.length})` : 'Job Offers';
 
@@ -362,6 +407,8 @@ export const TechnicianDashboard: React.FC = () => {
       onSelectNav={(id) => setActiveTab(id as TechnicianTab)}
       primaryActionLabel={primaryCtaLabel}
       onPrimaryAction={() => setActiveTab('offers')}
+      onOpenNotificationsPage={() => setActiveTab('notifications')}
+      onSelectNotification={handleOpenTechnicianNotification}
     >
       {activeTab === 'dashboard' && (
         <div className="space-y-6">
@@ -391,7 +438,7 @@ export const TechnicianDashboard: React.FC = () => {
           )}
 
           {/* Header & Availability Control */}
-          <section className="bg-[#0B1B36] text-white rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <section className="bg-gradient-to-br from-[#0C4A23]/95 via-[#16803C]/92 to-[#1D9646]/95 backdrop-blur-md text-white rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-sm">
             <div className="flex items-start gap-4">
               <UserAvatar
                 name={technician.fullName}
@@ -450,7 +497,7 @@ export const TechnicianDashboard: React.FC = () => {
                       onClick={() => handleAvailabilityChange(status)}
                       className={`px-3 py-2 rounded-xl text-xs font-semibold capitalize transition-colors min-h-[42px] inline-flex items-center justify-center text-center ${
                         active
-                          ? 'bg-emerald-400 text-slate-950'
+                          ? 'bg-[#22B14C] text-white shadow-xs'
                           : 'bg-white/5 text-slate-200 hover:bg-white/15'
                       }`}
                     >
@@ -478,7 +525,7 @@ export const TechnicianDashboard: React.FC = () => {
                   onClick={() => (geo.isWatching ? geo.stopWatching() : geo.startWatching())}
                   className={`px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 min-h-[42px] text-center ${
                     geo.isWatching
-                      ? 'bg-emerald-400 text-slate-950'
+                      ? 'bg-[#22B14C] text-white shadow-xs'
                       : 'bg-white/10 hover:bg-white/20 text-slate-100'
                   }`}
                 >
@@ -494,9 +541,9 @@ export const TechnicianDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('offers')}
-              className="text-left bg-white rounded-2xl border border-slate-200 hover:border-emerald-600/50 p-5 transition-colors"
+              className="text-left fixnow-glass-card rounded-2xl hover:border-emerald-600/50 p-5 transition-colors"
             >
-              <p className="text-xs font-medium text-slate-500">Pending Offers</p>
+              <p className="text-xs font-medium text-slate-600">Pending Offers</p>
               <p className="font-display text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
                 {pendingOffers.length}
               </p>
@@ -507,9 +554,9 @@ export const TechnicianDashboard: React.FC = () => {
                 setActiveTab('active');
                 setJobsSegment('active');
               }}
-              className="text-left bg-white rounded-2xl border border-slate-200 hover:border-emerald-600/50 p-5 transition-colors"
+              className="text-left fixnow-glass-card rounded-2xl hover:border-emerald-600/50 p-5 transition-colors"
             >
-              <p className="text-xs font-medium text-slate-500">Active Jobs</p>
+              <p className="text-xs font-medium text-slate-600">Active Jobs</p>
               <p className="font-display text-2xl font-bold text-[#0B1B36] mt-1 tabular-nums">
                 {activeJobs.length}
               </p>
@@ -520,15 +567,15 @@ export const TechnicianDashboard: React.FC = () => {
                 setActiveTab('active');
                 setJobsSegment('history');
               }}
-              className="text-left bg-white rounded-2xl border border-slate-200 hover:border-emerald-600/50 p-5 transition-colors"
+              className="text-left fixnow-glass-card rounded-2xl hover:border-emerald-600/50 p-5 transition-colors"
             >
-              <p className="text-xs font-medium text-slate-500">Completed Jobs</p>
+              <p className="text-xs font-medium text-slate-600">Completed Jobs</p>
               <p className="font-display text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                 {technician.completedJobsCount}
               </p>
             </button>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500">Estimated Earnings</p>
+            <div className="fixnow-glass-card rounded-2xl p-5">
+              <p className="text-xs font-medium text-slate-600">Estimated Earnings</p>
               <p className="font-display text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
                 {formatPKR(estimatedEarnings)}
               </p>
@@ -537,7 +584,7 @@ export const TechnicianDashboard: React.FC = () => {
 
           {/* Pending Offers Quick Alert */}
           {pendingOffers.length > 0 && (
-            <section className="bg-emerald-50/70 border border-emerald-600/30 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <section className="fixnow-mint-glass border-emerald-600/30 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold text-emerald-800">
                   {pendingOffers.length} Incoming Matched Offer{pendingOffers.length > 1 ? 's' : ''}
@@ -550,7 +597,7 @@ export const TechnicianDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('offers')}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 min-h-[44px] text-center shrink-0"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 min-h-[44px] text-center shrink-0 transition-colors"
               >
                 <span>Review Job Offers</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
@@ -559,7 +606,7 @@ export const TechnicianDashboard: React.FC = () => {
           )}
 
           {/* Live GPS Coverage & Job Map */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+          <section className="fixnow-glass-card rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900">
@@ -614,7 +661,7 @@ export const TechnicianDashboard: React.FC = () => {
 
           {/* Skills & Active Assignment Preview */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <div className="lg:col-span-5 fixnow-glass-card rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900">
                   Registered Trade Skills
@@ -622,7 +669,7 @@ export const TechnicianDashboard: React.FC = () => {
                 <ShieldCheck className="w-5 h-5 text-emerald-700" />
               </div>
               <p className="text-xs sm:text-sm text-slate-600 font-normal leading-relaxed">{technician.bio}</p>
-              <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
+              <div className="pt-3 border-t border-emerald-950/10 space-y-2 text-xs">
                 <p className="text-slate-500">
                   Skills:{' '}
                   <span className="font-medium text-slate-900">
@@ -644,7 +691,7 @@ export const TechnicianDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6">
+            <div className="lg:col-span-7 fixnow-glass-card rounded-2xl p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900">
                   Active Repair Jobs
@@ -680,7 +727,7 @@ export const TechnicianDashboard: React.FC = () => {
                         key={job.id}
                         type="button"
                         onClick={() => setSelectedJobId(job.id)}
-                        className="w-full text-left p-4 rounded-xl bg-slate-50 hover:bg-emerald-50/40 border border-slate-200/80 hover:border-emerald-600/40 transition-colors"
+                        className="w-full text-left p-4 rounded-xl fixnow-transparent-card hover:bg-[#DCFCE7]/55 hover:border-emerald-600/45 transition-colors"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-semibold text-slate-700">
@@ -717,7 +764,7 @@ export const TechnicianDashboard: React.FC = () => {
           </section>
 
           {/* Customer Reviews & Ratings */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+          <section className="fixnow-glass-card rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900">
@@ -745,14 +792,14 @@ export const TechnicianDashboard: React.FC = () => {
             </div>
 
             {technicianReviews.length === 0 ? (
-              <div className="py-6 text-center rounded-xl bg-slate-50 border border-slate-200/70">
+              <div className="py-6 text-center rounded-xl fixnow-transparent-card">
                 <p className="text-sm font-medium text-slate-700">No customer reviews received yet</p>
                 <p className="text-xs text-slate-500 font-normal mt-1">
                   Customers can rate and review your workmanship as soon as a repair is marked completed.
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-emerald-950/10">
                 {technicianReviews.slice(0, 5).map((review) => (
                   <ReviewListItem key={review.id} review={review} />
                 ))}
@@ -764,9 +811,9 @@ export const TechnicianDashboard: React.FC = () => {
 
       {activeTab === 'offers' && (
         <div className="space-y-5">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36]">Job Offers</h1>
-            <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1">
+          <div className="px-0.5">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">Job Offers</h1>
+            <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
               Send your PKR rate offer, respond to customer counter-offers, or decline to pass the request to other nearby specialists.
             </p>
           </div>
@@ -799,7 +846,7 @@ export const TechnicianDashboard: React.FC = () => {
           )}
 
           {pendingOffers.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+            <div className="fixnow-glass-card rounded-2xl p-10 text-center space-y-2">
               <p className="text-sm font-semibold text-slate-800">No pending job offers</p>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 Keep your availability set to Online in the dashboard header to receive matched residential repair requests in {technician.area}.
@@ -826,7 +873,7 @@ export const TechnicianDashboard: React.FC = () => {
                 return (
                   <div
                     key={assignment.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+                    className="fixnow-glass-card rounded-2xl p-6 space-y-4"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
@@ -870,7 +917,7 @@ export const TechnicianDashboard: React.FC = () => {
                     </div>
 
                     {request.customerProposedRate && (
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                      <div className="p-3 rounded-xl fixnow-transparent-card text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
                         <span>Customer Target Budget</span>
                         <span className="font-display text-sm font-bold text-[#0B1B36] tabular-nums">
                           {formatPKR(request.customerProposedRate)}
@@ -906,7 +953,7 @@ export const TechnicianDashboard: React.FC = () => {
                     )}
 
                     {/* Technician Rate Quote Input */}
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="p-4 rounded-xl fixnow-mint-glass space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label
@@ -926,7 +973,7 @@ export const TechnicianDashboard: React.FC = () => {
                                 [assignment.id]: e.target.value,
                               }))
                             }
-                            className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            className="w-full h-10 px-3 rounded-xl fixnow-glass-input text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           />
                         </div>
                         <div>
@@ -947,14 +994,14 @@ export const TechnicianDashboard: React.FC = () => {
                               }))
                             }
                             placeholder="e.g., Covers visit & inspection"
-                            className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            className="w-full h-10 px-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           />
                         </div>
                       </div>
                     </div>
 
                     {isRejecting && (
-                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                      <div className="p-3.5 rounded-xl fixnow-transparent-card space-y-2">
                         <label
                           htmlFor={`reject-${assignment.id}`}
                           className="block text-xs font-semibold text-slate-700"
@@ -967,7 +1014,7 @@ export const TechnicianDashboard: React.FC = () => {
                           value={rejectReason}
                           onChange={(e) => setRejectReason(e.target.value)}
                           placeholder="e.g., Currently on another site / outside immediate sector"
-                          className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                          className="w-full h-10 px-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
                         />
                       </div>
                     )}
@@ -990,7 +1037,7 @@ export const TechnicianDashboard: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setRejectingOfferId(null)}
-                            className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
+                            className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl border-[1.5px] border-[#16803C] bg-white text-[#0D3B20] hover:bg-[#DCFCE7] text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
                           >
                             Back
                           </button>
@@ -1011,14 +1058,14 @@ export const TechnicianDashboard: React.FC = () => {
                             onClick={() =>
                               handleSendRateOffer(assignment.id, request.id, suggestedDefault)
                             }
-                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
+                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#DCFCE7] border-[1.5px] border-[#16803C] text-[#0D3B20] text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
                           >
                             Send Revised Offer
                           </button>
                           <button
                             type="button"
                             onClick={() => handleAcceptOffer(assignment.id, request.id)}
-                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 text-center"
+                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 text-center"
                           >
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>Accept Customer Rate ({formatPKR(assignment.customerCounterRate)})</span>
@@ -1030,9 +1077,9 @@ export const TechnicianDashboard: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleAcceptOffer(assignment.id, request.id)}
-                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 text-center"
+                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#DCFCE7] border-[1.5px] border-[#16803C] text-[#0D3B20] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 text-center"
                             >
-                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#16803C]" />
                               <span>Accept Budget ({formatPKR(request.customerProposedRate)})</span>
                             </button>
                           )}
@@ -1041,7 +1088,7 @@ export const TechnicianDashboard: React.FC = () => {
                             onClick={() =>
                               handleSendRateOffer(assignment.id, request.id, suggestedDefault)
                             }
-                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 text-center"
+                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 text-center"
                           >
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>{hasSentRate ? 'Update Rate Offer' : 'Send Rate Offer'}</span>
@@ -1059,24 +1106,24 @@ export const TechnicianDashboard: React.FC = () => {
 
       {activeTab === 'active' && (
         <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-0.5">
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36]">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
                 My Jobs & History
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1">
+              <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
                 Advance job stages, submit PKR cost estimates, and review completed or rejected offers.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-slate-200/70 p-1 w-full sm:w-auto self-start">
+            <div className="grid grid-cols-2 sm:inline-flex rounded-xl fixnow-glass-card p-1 w-full sm:w-auto self-start">
               <button
                 type="button"
                 onClick={() => setJobsSegment('active')}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold min-h-[40px] inline-flex items-center justify-center text-center ${
                   jobsSegment === 'active'
-                    ? 'bg-white text-[#0B1B36] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#16803C] text-white shadow-xs'
+                    : 'text-[#143321] hover:bg-[#DCFCE7]/60'
                 }`}
               >
                 Active ({activeJobs.length})
@@ -1086,8 +1133,8 @@ export const TechnicianDashboard: React.FC = () => {
                 onClick={() => setJobsSegment('history')}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold min-h-[40px] inline-flex items-center justify-center text-center ${
                   jobsSegment === 'history'
-                    ? 'bg-white text-[#0B1B36] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#16803C] text-white shadow-xs'
+                    : 'text-[#143321] hover:bg-[#DCFCE7]/60'
                 }`}
               >
                 History ({completedJobs.length + rejectedOffers.length})
@@ -1107,7 +1154,7 @@ export const TechnicianDashboard: React.FC = () => {
 
           {jobsSegment === 'active' ? (
             activeJobs.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+              <div className="fixnow-glass-card rounded-2xl p-10 text-center space-y-2">
                 <p className="text-sm font-semibold text-slate-800">No active jobs in progress</p>
                 <p className="text-xs text-slate-500">
                   Accept a matched offer from Job Offers to begin work.
@@ -1118,7 +1165,7 @@ export const TechnicianDashboard: React.FC = () => {
                 {activeJobs.map((job) => (
                   <div
                     key={job.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3"
+                    className="fixnow-glass-card rounded-2xl p-6 space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -1145,18 +1192,31 @@ export const TechnicianDashboard: React.FC = () => {
                         )}
                       </p>
 
-                      <button
-                        type="button"
-                        onClick={() => setSelectedJobId(job.id)}
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 min-h-[44px] text-center"
-                      >
-                        <span>
-                          {job.status === 'arrived'
-                            ? 'Submit PKR Estimate'
-                            : 'Manage Job & Progress'}
-                        </span>
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNavigatingJobId(job.id);
+                            setActiveTab('navigate');
+                          }}
+                          className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 min-h-[44px] text-center"
+                        >
+                          <Navigation className="w-3.5 h-3.5 shrink-0" />
+                          <span>Navigate</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedJobId(job.id)}
+                          className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-white hover:bg-[#DCFCE7] border-[1.5px] border-[#16803C] text-[#0D3B20] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 min-h-[44px] text-center"
+                        >
+                          <span>
+                            {job.status === 'arrived'
+                              ? 'Submit PKR Estimate'
+                              : 'Manage Job & Progress'}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1170,7 +1230,7 @@ export const TechnicianDashboard: React.FC = () => {
                   Completed Repairs ({completedJobs.length})
                 </h2>
                 {completedJobs.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
+                  <div className="fixnow-glass-card rounded-2xl p-6 text-xs text-slate-600">
                     No jobs completed in this session yet (historical count: {technician.completedJobsCount}).
                   </div>
                 ) : (
@@ -1183,7 +1243,7 @@ export const TechnicianDashboard: React.FC = () => {
                           key={job.id}
                           type="button"
                           onClick={() => setSelectedJobId(job.id)}
-                          className="w-full text-left bg-white rounded-2xl border border-slate-200 hover:border-emerald-600/40 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                          className="w-full text-left fixnow-glass-card rounded-2xl hover:border-emerald-600/45 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
                         >
                           <div>
                             <p className="font-mono text-xs text-slate-500">
@@ -1224,7 +1284,7 @@ export const TechnicianDashboard: React.FC = () => {
                   Declined / Rejected Offers ({rejectedOffers.length})
                 </h2>
                 {rejectedOffers.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
+                  <div className="fixnow-glass-card rounded-2xl p-6 text-xs text-slate-600">
                     You have not rejected any job offers.
                   </div>
                 ) : (
@@ -1232,7 +1292,7 @@ export const TechnicianDashboard: React.FC = () => {
                     {rejectedOffers.map(({ assignment, request }) => (
                       <div
                         key={assignment.id}
-                        className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        className="fixnow-glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
                         <div>
                           <p className="font-mono text-xs text-slate-500">
@@ -1266,11 +1326,11 @@ export const TechnicianDashboard: React.FC = () => {
 
       {activeTab === 'profile' && (
         <div className="max-w-2xl space-y-6">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B36]">
+          <div className="px-0.5">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
               Technician Profile & CNIC Security
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1">
+            <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
               Manage your profile photo, CNIC verification credentials, service area, and PKR visit rate.
             </p>
           </div>
@@ -1294,7 +1354,7 @@ export const TechnicianDashboard: React.FC = () => {
 
           <form
             onSubmit={handleSaveProfile}
-            className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+            className="fixnow-glass-card rounded-2xl p-6 space-y-4"
           >
             {profileFeedback && (
               <div
@@ -1318,7 +1378,7 @@ export const TechnicianDashboard: React.FC = () => {
                   type="text"
                   value={profileName}
                   onChange={(e) => setProfileName(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div>
@@ -1330,12 +1390,12 @@ export const TechnicianDashboard: React.FC = () => {
                   type="tel"
                   value={profilePhone}
                   onChange={(e) => setProfilePhone(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="p-4 rounded-2xl fixnow-mint-glass space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-semibold text-[#0B1B36] inline-flex items-center gap-1.5">
@@ -1350,7 +1410,7 @@ export const TechnicianDashboard: React.FC = () => {
                   type="button"
                   disabled={trackingAddress || geo.status === 'locating'}
                   onClick={() => void handleTrackProfileAddress()}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0 text-center"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0 text-center transition-colors"
                 >
                   <LocateFixed className="w-4 h-4 shrink-0" />
                   <span>
@@ -1380,7 +1440,7 @@ export const TechnicianDashboard: React.FC = () => {
                   value={profileArea}
                   onChange={(e) => setProfileArea(e.target.value)}
                   placeholder="Enter your area and city or tap Track Address"
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div>
@@ -1393,7 +1453,7 @@ export const TechnicianDashboard: React.FC = () => {
                   min={500}
                   value={profileRate}
                   onChange={(e) => setProfileRate(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
@@ -1407,7 +1467,7 @@ export const TechnicianDashboard: React.FC = () => {
                 rows={3}
                 value={profileBio}
                 onChange={(e) => setProfileBio(e.target.value)}
-                className="w-full p-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full p-3 rounded-xl fixnow-glass-input text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
@@ -1415,7 +1475,7 @@ export const TechnicianDashboard: React.FC = () => {
               <span className="text-xs text-slate-500 text-center sm:text-left">{technician.email}</span>
               <button
                 type="submit"
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0B1B36] hover:bg-[#13294b] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs min-h-[44px] inline-flex items-center justify-center text-center"
               >
                 Save Profile
               </button>
@@ -1425,7 +1485,7 @@ export const TechnicianDashboard: React.FC = () => {
           {/* CNIC Identity Security & Admin Verification Request */}
           <form
             onSubmit={handleSubmitCnicVerification}
-            className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+            className="fixnow-glass-card rounded-2xl p-6 space-y-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -1476,7 +1536,7 @@ export const TechnicianDashboard: React.FC = () => {
                   onChange={(e) => setCnicInput(formatCnicInput(e.target.value))}
                   placeholder="35202-1234567-1"
                   maxLength={15}
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
@@ -1490,12 +1550,12 @@ export const TechnicianDashboard: React.FC = () => {
                   value={cnicNote}
                   onChange={(e) => setCnicNote(e.target.value)}
                   placeholder="e.g., Updated clear CNIC photo"
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="p-4 rounded-xl fixnow-transparent-card space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold text-slate-800">CNIC Front Card Photo (Optional)</p>
@@ -1515,7 +1575,7 @@ export const TechnicianDashboard: React.FC = () => {
                     type="button"
                     disabled={cnicUploadBusy}
                     onClick={() => cnicFileRef.current?.click()}
-                    className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 min-h-[40px] text-center"
+                    className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border border-white/75 bg-white/80 hover:bg-[#DCFCE7] text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 min-h-[40px] text-center"
                   >
                     <Upload className="w-3.5 h-3.5 shrink-0" />
                     <span>{cnicUploadBusy ? 'Processing...' : cnicImageData ? 'Replace Card' : 'Upload Card'}</span>
@@ -1524,7 +1584,7 @@ export const TechnicianDashboard: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setCnicImageData(undefined)}
-                      className="flex-1 sm:flex-initial px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center justify-center gap-1 min-h-[40px] text-center"
+                      className="flex-1 sm:flex-initial px-3 py-2 rounded-xl border border-white/75 bg-white/80 hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center justify-center gap-1 min-h-[40px] text-center"
                     >
                       <Trash2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Remove</span>
@@ -1537,7 +1597,7 @@ export const TechnicianDashboard: React.FC = () => {
                 <img
                   src={cnicImageData}
                   alt="Technician CNIC card preview"
-                  className="w-full max-h-44 object-contain rounded-xl border border-slate-200 bg-white p-1"
+                  className="w-full max-h-44 object-contain rounded-xl border border-white/70 bg-white/80 p-1"
                 />
               )}
             </div>
@@ -1548,7 +1608,7 @@ export const TechnicianDashboard: React.FC = () => {
               </p>
               <button
                 type="submit"
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center shrink-0"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs min-h-[44px] inline-flex items-center justify-center text-center shrink-0 transition-colors"
               >
                 Submit Verification Request to Admin
               </button>
@@ -1557,10 +1617,42 @@ export const TechnicianDashboard: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'notifications' && (
+        <TechnicianNotificationsScreen
+          notifications={userNotifications}
+          unreadCount={unreadCount}
+          onMarkRead={markNotificationRead}
+          onMarkAllRead={markAllNotificationsRead}
+          onDelete={deleteNotification}
+          onOpenNotification={handleOpenTechnicianNotification}
+        />
+      )}
+
+      {activeTab === 'navigate' && (
+        <div className="-mx-4 -my-5 lg:-mx-8 lg:-my-8">
+          <TechnicianNavigationScreen
+            bookingId={navigatingJobId ?? activeJobs[0]?.id ?? null}
+            onBack={() => {
+              setNavigatingJobId(null);
+              setActiveTab('active');
+            }}
+            onOpenJobDetails={(reqId) => {
+              setNavigatingJobId(null);
+              setActiveTab('active');
+              setSelectedJobId(reqId);
+            }}
+          />
+        </div>
+      )}
+
       <TechnicianJobModal
         request={selectedJob}
         defaultRate={technician.hourlyRate}
         onClose={() => setSelectedJobId(null)}
+        onOpenNavigation={(reqId) => {
+          setNavigatingJobId(reqId);
+          setActiveTab('navigate');
+        }}
       />
     </AppShell>
   );

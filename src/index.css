@@ -89,3 +89,84 @@
   display: none;
 }
 
+/* Official FixNow Global Mint-Green Background */
+.fixnow-global-bg {
+  background-color: #f2fbf6;
+  background-image: url('/assets/aistudio/image_da3ee633.png');
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: center center;
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+.fixnow-transparent-card {
+  background-color: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+}
+
+.fixnow-glass-card {
+  background-color: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 4px 18px -4px rgba(13, 59, 32, 0.07);
+}
+
+.fixnow-mint-glass {
+  background-color: rgba(220, 252, 231, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 4px 18px -4px rgba(22, 128, 60, 0.08);
+}
+
+.fixnow-glass-bar {
+  background-color: rgba(255, 255, 255, 0.52);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.fixnow-glass-input {
+  background-color: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(22, 128, 60, 0.22);
+}
+
+.fixnow-surface-card {
+  background-color: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 4px 18px -4px rgba(13, 59, 32, 0.07);
+}
+
+.fixnow-btn-primary {
+  background-color: #16803C;
+  color: #ffffff;
+  font-weight: 700;
+  border-radius: 1rem;
+  box-shadow: 0 2px 6px rgba(22, 128, 60, 0.22);
+}
+
+.fixnow-btn-primary:hover {
+  background-color: #11662F;
+}
+
+.fixnow-btn-secondary {
+  background-color: #ffffff;
+  border: 1.5px solid #16803C;
+  color: #0D3B20;
+  font-weight: 600;
+  border-radius: 1rem;
+}
+
+.fixnow-btn-secondary:hover {
+  background-color: #DCFCE7;
+}
+
+

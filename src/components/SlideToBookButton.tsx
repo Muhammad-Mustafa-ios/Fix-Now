@@ -258,10 +258,10 @@ export const SlideToBookButton: React.FC<SlideToBookButtonProps> = ({
         ref={trackRef}
         className={`relative w-full h-14 rounded-full overflow-hidden select-none shadow-xs transition-colors duration-200 ${
           status === 'confirmed'
-            ? 'bg-[#10A878]'
+            ? 'bg-[#22B14C]'
             : disabled
-              ? 'bg-[#087F5B]/60 cursor-not-allowed'
-              : 'bg-[#087F5B]'
+              ? 'bg-[#16803C]/60 cursor-not-allowed'
+              : 'bg-[#16803C]'
         }`}
       >
         {/* Subtle progress sweep behind handle */}
@@ -270,7 +270,7 @@ export const SlideToBookButton: React.FC<SlideToBookButtonProps> = ({
           style={{
             transform: `translateX(calc(-100% + ${dragX + HANDLE_SIZE_PX / 2 + TRACK_PADDING_PX}px))`,
           }}
-          className={`absolute inset-y-0 left-0 w-full rounded-full bg-[#10A878]/75 pointer-events-none ${
+          className={`absolute inset-y-0 left-0 w-full rounded-full bg-[#22B14C]/75 pointer-events-none ${
             isDragging
               ? 'transition-none'
               : 'transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]'
@@ -312,18 +312,18 @@ export const SlideToBookButton: React.FC<SlideToBookButtonProps> = ({
           style={{
             transform: `translate3d(${dragX}px, 0, 0)`,
           }}
-          className={`absolute top-1 left-1 z-10 w-12 h-12 rounded-full bg-white text-[#087F5B] shadow-sm flex items-center justify-center touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-[#087F5B] ${
+          className={`absolute top-1 left-1 z-10 w-12 h-12 rounded-full bg-white text-[#16803C] shadow-sm flex items-center justify-center touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-[#16803C] ${
             isDragging
               ? 'transition-none cursor-grabbing scale-[1.03]'
               : 'transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]'
           } ${isLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
         >
           {status === 'submitting' ? (
-            <Loader2 className="w-5 h-5 text-[#087F5B] animate-spin" />
+            <Loader2 className="w-5 h-5 text-[#16803C] animate-spin" />
           ) : status === 'confirmed' ? (
-            <Check className="w-5 h-5 text-[#10A878] stroke-[2.75]" />
+            <Check className="w-5 h-5 text-[#22B14C] stroke-[2.75]" />
           ) : (
-            <ChevronsRight className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-[#087F5B] stroke-[2.5]" />
+            <ChevronsRight className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-[#16803C] stroke-[2.5]" />
           )}
         </button>
       </div>

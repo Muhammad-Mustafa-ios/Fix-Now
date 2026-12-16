@@ -97,19 +97,19 @@ const BookingSubmittedIllustration: React.FC = () => (
       {/* Celebration dashes top-right */}
       <path
         d="M162 56L171 45"
-        stroke="#087F5B"
+        stroke="#16803C"
         strokeWidth="2.8"
         strokeLinecap="round"
       />
       <path
         d="M170 67H182"
-        stroke="#087F5B"
+        stroke="#16803C"
         strokeWidth="2.8"
         strokeLinecap="round"
       />
       <path
         d="M168 79L178 84"
-        stroke="#087F5B"
+        stroke="#16803C"
         strokeWidth="2.8"
         strokeLinecap="round"
       />
@@ -123,17 +123,17 @@ const BookingSubmittedIllustration: React.FC = () => (
           height="98"
           rx="12"
           fill="#FFFFFF"
-          stroke="#087F5B"
+          stroke="#16803C"
           strokeWidth="4.5"
         />
         {/* Clipboard top clip */}
-        <rect x="81" y="34" width="32" height="14" rx="5" fill="#087F5B" />
-        <circle cx="97" cy="36" r="4.5" fill="#087F5B" />
+        <rect x="81" y="34" width="32" height="14" rx="5" fill="#16803C" />
+        <circle cx="97" cy="36" r="4.5" fill="#16803C" />
 
         {/* Checkmark inside clipboard */}
         <path
           d="M81 92L92 103L114 78"
-          stroke="#087F5B"
+          stroke="#16803C"
           strokeWidth="5.2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -145,7 +145,7 @@ const BookingSubmittedIllustration: React.FC = () => (
         cx="132"
         cy="128"
         r="20"
-        fill="#10A878"
+        fill="#22B14C"
         stroke="#F8F7F2"
         strokeWidth="3.5"
       />
@@ -267,18 +267,18 @@ export const BookingRequestSubmittedScreen: React.FC<
   return (
     <>
       {/* 1. Simple Sticky Header */}
-      <header className="sticky top-0 z-30 bg-[#F8F7F2]/95 backdrop-blur-md border-b border-[#087F5B]/10">
+      <header className="sticky top-0 z-30 fixnow-glass-bar border-b">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
               aria-label="Go back"
-              className="w-10 h-10 rounded-xl bg-white hover:bg-[#EAF6F0]/70 border border-[#087F5B]/15 text-[#17352B] flex items-center justify-center transition-colors shrink-0"
+              className="w-10 h-10 rounded-xl bg-white/70 hover:bg-[#DCFCE7]/75 border border-white/75 text-[#143321] flex items-center justify-center transition-colors shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <h1 className="font-display text-base sm:text-xl font-bold text-[#17352B] leading-tight truncate">
+            <h1 className="font-display text-base sm:text-xl font-bold text-[#143321] leading-tight truncate">
               Booking Request
             </h1>
           </div>
@@ -307,8 +307,8 @@ export const BookingRequestSubmittedScreen: React.FC<
                   onClick={() => onNavigateTab(navItem.id)}
                   className={`py-2 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
-                      ? 'border-[#087F5B] text-[#087F5B] font-semibold'
-                      : 'border-transparent text-slate-600 hover:text-[#17352B]'
+                      ? 'border-[#16803C] text-[#16803C] font-semibold'
+                      : 'border-transparent text-slate-600 hover:text-[#143321]'
                   }`}
                 >
                   {navItem.label}
@@ -325,14 +325,14 @@ export const BookingRequestSubmittedScreen: React.FC<
           /* Error & Recovery View when booking record cannot be retrieved */
           <section
             role="alert"
-            className="bg-white rounded-3xl border border-red-200 p-6 sm:p-8 shadow-2xs text-center space-y-5 mt-4"
+            className="fixnow-glass-card rounded-3xl border-red-200 p-6 sm:p-8 text-center space-y-5 mt-4"
           >
             <div className="w-14 h-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mx-auto">
               <AlertCircle className="w-7 h-7" />
             </div>
 
             <div className="space-y-2 max-w-md mx-auto">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#17352B] text-balance">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#143321] text-balance">
                 Booking Record Not Found
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
@@ -344,14 +344,14 @@ export const BookingRequestSubmittedScreen: React.FC<
               <button
                 type="button"
                 onClick={onViewBookings}
-                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full bg-[#087F5B] hover:bg-[#066749] text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
               >
                 View My Bookings
               </button>
               <button
                 type="button"
                 onClick={onGoHome}
-                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full border border-[#087F5B]/20 bg-white hover:bg-[#EAF6F0]/60 text-[#17352B] text-sm font-semibold inline-flex items-center justify-center transition-colors"
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-[#0D3B20] text-sm font-semibold inline-flex items-center justify-center transition-colors"
               >
                 Return Home
               </button>
@@ -367,10 +367,10 @@ export const BookingRequestSubmittedScreen: React.FC<
               aria-label="Booking Confirmation Message"
               className="text-center space-y-2 px-1"
             >
-              <h2 className="font-display text-[22px] min-[390px]:text-2xl sm:text-[26px] font-bold text-[#17352B] leading-tight text-balance">
+              <h2 className="font-display text-[22px] min-[390px]:text-2xl sm:text-[26px] font-bold text-[#143321] leading-tight text-balance">
                 Booking Request Submitted!
               </h2>
-              <p className="text-[13px] sm:text-sm text-slate-600 leading-relaxed max-w-md mx-auto">
+              <p className="text-[13px] sm:text-sm text-[#143321]/80 leading-relaxed max-w-md mx-auto">
                 Your service request has been successfully submitted. Nearby verified technicians will review your request and send you quotations.
               </p>
             </section>
@@ -378,20 +378,20 @@ export const BookingRequestSubmittedScreen: React.FC<
             {/* 4. Request Details Light-Mint Rounded Card */}
             <section
               aria-label="Request Details"
-              className="rounded-3xl bg-[#EAF6F0]/90 border border-[#087F5B]/12 p-4 sm:p-6 shadow-2xs space-y-4"
+              className="rounded-3xl fixnow-mint-glass p-4 sm:p-6 space-y-4"
             >
-              <h3 className="font-display text-sm sm:text-base font-bold text-[#087F5B]">
+              <h3 className="font-display text-sm sm:text-base font-bold text-[#16803C]">
                 Request Details
               </h3>
 
-              <div className="divide-y divide-[#087F5B]/12">
+              <div className="divide-y divide-[#16803C]/12">
                 {/* A. Selected Service */}
                 <div className="pb-3.5 flex items-center gap-3.5">
-                  <span className="w-11 h-11 rounded-xl bg-[#D4EDE0] text-[#087F5B] flex items-center justify-center shrink-0">
+                  <span className="w-11 h-11 rounded-xl bg-[#D1FADF] text-[#16803C] flex items-center justify-center shrink-0">
                     <CategoryIcon className="w-5 h-5" />
                   </span>
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="font-display text-sm sm:text-base font-bold text-[#17352B] leading-snug break-words">
+                    <p className="font-display text-sm sm:text-base font-bold text-[#143321] leading-snug break-words">
                       {CATEGORY_DISPLAY_NAMES[bookingRecord.categoryId]}
                     </p>
                     <p className="text-xs sm:text-sm text-slate-600 leading-snug break-words">
@@ -402,11 +402,11 @@ export const BookingRequestSubmittedScreen: React.FC<
 
                 {/* B. Service Location */}
                 <div className="py-3.5 flex items-start gap-3">
-                  <span className="w-8 h-8 rounded-lg flex items-center justify-center text-[#087F5B] shrink-0 mt-0.5">
+                  <span className="w-8 h-8 rounded-lg flex items-center justify-center text-[#16803C] shrink-0 mt-0.5">
                     <MapPin className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                   </span>
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-xs sm:text-[13px] font-bold text-[#17352B]">
+                    <p className="text-xs sm:text-[13px] font-bold text-[#143321]">
                       Service Location
                     </p>
                     <p className="text-xs sm:text-sm text-slate-600 leading-snug break-words">
@@ -417,14 +417,14 @@ export const BookingRequestSubmittedScreen: React.FC<
 
                 {/* 5. Initial / Live Request Status */}
                 <div className="py-3.5 flex items-start gap-3">
-                  <span className="w-8 h-8 rounded-lg flex items-center justify-center text-[#087F5B] shrink-0 mt-0.5">
+                  <span className="w-8 h-8 rounded-lg flex items-center justify-center text-[#16803C] shrink-0 mt-0.5">
                     <Clock className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                   </span>
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-xs sm:text-[13px] font-bold text-[#17352B]">
+                    <p className="text-xs sm:text-[13px] font-bold text-[#143321]">
                       Request Status
                     </p>
-                    <p className="text-xs sm:text-sm font-medium text-[#087F5B] leading-snug break-words">
+                    <p className="text-xs sm:text-sm font-medium text-[#16803C] leading-snug break-words">
                       {getDisplayRequestStatus(bookingRecord)}
                     </p>
                   </div>
@@ -433,11 +433,11 @@ export const BookingRequestSubmittedScreen: React.FC<
                 {/* C. Request ID with Copy Action */}
                 <div className="pt-3.5 flex items-center justify-between gap-2">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <span className="w-8 h-8 rounded-lg flex items-center justify-center text-[#087F5B] shrink-0 mt-0.5">
+                    <span className="w-8 h-8 rounded-lg flex items-center justify-center text-[#16803C] shrink-0 mt-0.5">
                       <Hash className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                     </span>
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-xs sm:text-[13px] font-bold text-[#17352B]">
+                      <p className="text-xs sm:text-[13px] font-bold text-[#143321]">
                         Request ID
                       </p>
                       <p className="font-mono text-xs sm:text-sm font-semibold text-slate-700 tabular-nums break-all">
@@ -450,7 +450,7 @@ export const BookingRequestSubmittedScreen: React.FC<
                     type="button"
                     onClick={() => void handleCopyRequestId()}
                     aria-label="Copy Request ID"
-                    className="min-h-[44px] px-3 py-2 rounded-xl hover:bg-[#D4EDE0]/75 text-[#087F5B] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                    className="min-h-[44px] px-3 py-2 rounded-xl hover:bg-[#D1FADF]/75 text-[#16803C] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                   >
                     {copiedId ? (
                       <>
@@ -473,7 +473,7 @@ export const BookingRequestSubmittedScreen: React.FC<
               <button
                 type="button"
                 onClick={() => onTrackRequest(bookingRecord.id)}
-                className="w-full min-h-[54px] px-6 py-3.5 rounded-full bg-[#087F5B] hover:bg-[#066749] active:scale-[0.995] text-white text-sm sm:text-[15px] font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all"
+                className="w-full min-h-[54px] px-6 py-3.5 rounded-full bg-[#16803C] hover:bg-[#11662F] active:scale-[0.995] text-white text-sm sm:text-[15px] font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all"
               >
                 <span>Track Your Request</span>
                 <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />

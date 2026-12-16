@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bell,
-  CheckCheck,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -23,8 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import welcomeTeamIllustration from '../assets/images/fixnow_welcome_team_1797350718310.jpg';
-import { BrandMark } from '../components/BrandMark';
+import { BrandMark, FIXNOW_TAGLINE } from '../components/BrandMark';
 import { CategoryIllustration } from '../components/CategoryIllustration';
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { HeroBannerVisual } from '../components/HeroBannerVisual';
@@ -37,15 +35,20 @@ import { formatPKR, HOME_SERVICE_CATEGORIES } from '../data/servicesCatalog';
 import { useGeolocation } from '../hooks/useGeolocation';
 import { reverseGeocodeAddress } from '../services/mapsGroundingClient';
 import { AllServicesScreen } from './AllServicesScreen';
+import { BookingConfirmationScreen } from './BookingConfirmationScreen';
 import { BookingRequestScreen } from './BookingRequestScreen';
 import { BookingRequestSubmittedScreen } from './BookingRequestSubmittedScreen';
+import { CustomerNotificationsScreen } from './CustomerNotificationsScreen';
+import { OfferAcceptanceScreen } from './OfferAcceptanceScreen';
 import { QuotationDetailsScreen } from './QuotationDetailsScreen';
 import { ServiceDetailsScreen } from './ServiceDetailsScreen';
 import {
   SelectedQuotationTarget,
   TechnicianQuotationsScreen,
 } from './TechnicianQuotationsScreen';
+import { TrackTechnicianScreen } from './TrackTechnicianScreen';
 import {
+  AppNotification,
   Customer,
   CustomerTab,
   RequestStatus,
@@ -94,21 +97,130 @@ const PRIMARY_HOME_CATEGORIES: {
 
 const SUBMITTED_BOOKING_STORAGE_KEY = 'fixnow_submitted_booking_v1';
 const QUOTATIONS_BOOKING_STORAGE_KEY = 'fixnow_quotations_booking_v1';
+const QUOTATION_DETAILS_STORAGE_KEY = 'fixnow_quotation_details_v1';
+const BOOKING_CONFIRMATION_STORAGE_KEY = 'fixnow_booking_confirmation_v1';
+const TRACK_BOOKING_STORAGE_KEY = 'fixnow_track_booking_v1';
 
 function readInitialFlowState(customerId: string): {
   tab: CustomerTab;
   submittedRequestId: string | null;
+  confirmedRequestId: string | null;
+  confirmedQuotationId: string | null;
+  trackBookingId: string | null;
   quotationsBookingId: string | null;
+  selectedQuotationTarget: SelectedQuotationTarget | null;
 } {
   try {
     const params = new URLSearchParams(window.location.search);
+    const trackParam = params.get('trackBooking')?.trim();
+    if (trackParam) {
+      return {
+        tab: 'track_technician',
+        submittedRequestId: null,
+        confirmedRequestId: null,
+        confirmedQuotationId: null,
+        trackBookingId: trackParam,
+        quotationsBookingId: null,
+        selectedQuotationTarget: null,
+      };
+    }
+    const confirmedParam = params.get('confirmedRequest')?.trim();
+    const quotationIdParam = params.get('quotationId')?.trim();
+    if (confirmedParam) {
+      return {
+        tab: 'booking_confirmation',
+        submittedRequestId: null,
+        confirmedRequestId: confirmedParam,
+        confirmedQuotationId: quotationIdParam || null,
+        trackBookingId: null,
+        quotationsBookingId: null,
+        selectedQuotationTarget: null,
+      };
+    }
     const quoteParam = params.get('quotationsRequest')?.trim();
+    const techIdParam = params.get('technicianId')?.trim();
+    const flowParam = params.get('flow')?.trim();
+    if (quoteParam && quotationIdParam) {
+      return {
+        tab: flowParam === 'accept' ? 'offer_acceptance' : 'quotation_details',
+        submittedRequestId: null,
+        confirmedRequestId: null,
+        confirmedQuotationId: null,
+        trackBookingId: null,
+        quotationsBookingId: quoteParam,
+        selectedQuotationTarget: {
+          bookingId: quoteParam,
+          quotationId: quotationIdParam,
+          technicianId: techIdParam || '',
+        },
+      };
+    }
     if (quoteParam) {
-      return { tab: 'technician_quotations', submittedRequestId: null, quotationsBookingId: quoteParam };
+      return {
+        tab: 'technician_quotations',
+        submittedRequestId: null,
+        confirmedRequestId: null,
+        confirmedQuotationId: null,
+        trackBookingId: null,
+        quotationsBookingId: quoteParam,
+        selectedQuotationTarget: null,
+      };
     }
     const subParam = params.get('submittedRequest')?.trim();
     if (subParam) {
-      return { tab: 'booking_submitted', submittedRequestId: subParam, quotationsBookingId: null };
+      return {
+        tab: 'booking_submitted',
+        submittedRequestId: subParam,
+        confirmedRequestId: null,
+        confirmedQuotationId: null,
+        trackBookingId: null,
+        quotationsBookingId: null,
+        selectedQuotationTarget: null,
+      };
+    }
+    const rawConfirmed = window.sessionStorage.getItem(BOOKING_CONFIRMATION_STORAGE_KEY);
+    if (rawConfirmed) {
+      const parsed = JSON.parse(rawConfirmed) as {
+        customerId?: string;
+        requestId?: string;
+        quotationId?: string | null;
+      };
+      if (parsed.customerId === customerId && parsed.requestId) {
+        return {
+          tab: 'booking_confirmation',
+          submittedRequestId: null,
+          confirmedRequestId: parsed.requestId,
+          confirmedQuotationId: parsed.quotationId ?? null,
+          trackBookingId: null,
+          quotationsBookingId: null,
+          selectedQuotationTarget: null,
+        };
+      }
+    }
+    const rawDetail = window.sessionStorage.getItem(QUOTATION_DETAILS_STORAGE_KEY);
+    if (rawDetail) {
+      const parsed = JSON.parse(rawDetail) as {
+        customerId?: string;
+        bookingId?: string;
+        quotationId?: string;
+        technicianId?: string;
+        flow?: string;
+      };
+      if (parsed.customerId === customerId && parsed.bookingId && parsed.quotationId) {
+        return {
+          tab: parsed.flow === 'accept' ? 'offer_acceptance' : 'quotation_details',
+          submittedRequestId: null,
+          confirmedRequestId: null,
+          confirmedQuotationId: null,
+          trackBookingId: null,
+          quotationsBookingId: parsed.bookingId,
+          selectedQuotationTarget: {
+            bookingId: parsed.bookingId,
+            quotationId: parsed.quotationId,
+            technicianId: parsed.technicianId || '',
+          },
+        };
+      }
     }
     const rawQuote = window.sessionStorage.getItem(QUOTATIONS_BOOKING_STORAGE_KEY);
     if (rawQuote) {
@@ -117,7 +229,11 @@ function readInitialFlowState(customerId: string): {
         return {
           tab: 'technician_quotations',
           submittedRequestId: null,
+          confirmedRequestId: null,
+          confirmedQuotationId: null,
+          trackBookingId: null,
           quotationsBookingId: parsed.requestId,
+          selectedQuotationTarget: null,
         };
       }
     }
@@ -128,14 +244,26 @@ function readInitialFlowState(customerId: string): {
         return {
           tab: 'booking_submitted',
           submittedRequestId: parsed.requestId,
+          confirmedRequestId: null,
+          confirmedQuotationId: null,
+          trackBookingId: null,
           quotationsBookingId: null,
+          selectedQuotationTarget: null,
         };
       }
     }
   } catch {
     // Ignore storage / URL parsing failures
   }
-  return { tab: 'home', submittedRequestId: null, quotationsBookingId: null };
+  return {
+    tab: 'home',
+    submittedRequestId: null,
+    confirmedRequestId: null,
+    confirmedQuotationId: null,
+    trackBookingId: null,
+    quotationsBookingId: null,
+    selectedQuotationTarget: null,
+  };
 }
 
 export const CustomerDashboard: React.FC = () => {
@@ -150,6 +278,7 @@ export const CustomerDashboard: React.FC = () => {
     updateLocation,
     markNotificationRead,
     markAllNotificationsRead,
+    deleteNotification,
   } = useAuth();
   const customer = currentUser as Customer;
 
@@ -168,6 +297,16 @@ export const CustomerDashboard: React.FC = () => {
   const [submittedRequestId, setSubmittedRequestId] = useState<string | null>(
     initialFlow.submittedRequestId
   );
+  const [confirmedRequestId, setConfirmedRequestId] = useState<string | null>(
+    initialFlow.confirmedRequestId
+  );
+  const [confirmedQuotationId, setConfirmedQuotationId] = useState<string | null>(
+    initialFlow.confirmedQuotationId
+  );
+  const [trackBookingId, setTrackBookingId] = useState<string | null>(
+    initialFlow.trackBookingId
+  );
+  const [trackReturnTab, setTrackReturnTab] = useState<'requests' | 'booking_confirmation' | 'home'>('requests');
   const [quotationsBookingId, setQuotationsBookingId] = useState<string | null>(
     initialFlow.quotationsBookingId
   );
@@ -175,7 +314,7 @@ export const CustomerDashboard: React.FC = () => {
     'home' | 'requests' | 'booking_submitted'
   >('requests');
   const [selectedQuotationTarget, setSelectedQuotationTarget] =
-    useState<SelectedQuotationTarget | null>(null);
+    useState<SelectedQuotationTarget | null>(initialFlow.selectedQuotationTarget);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | ServiceCategoryId>('all');
   const [requestViewFilter, setRequestViewFilter] = useState<'active' | 'history'>('active');
@@ -210,12 +349,58 @@ export const CustomerDashboard: React.FC = () => {
     }
   };
 
+  const clearPersistedConfirmation = () => {
+    try {
+      window.sessionStorage.removeItem(BOOKING_CONFIRMATION_STORAGE_KEY);
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('confirmedRequest')) {
+        url.searchParams.delete('confirmedRequest');
+        if (!url.searchParams.has('quotationsRequest')) {
+          url.searchParams.delete('quotationId');
+        }
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
   const clearPersistedQuotations = () => {
     try {
       window.sessionStorage.removeItem(QUOTATIONS_BOOKING_STORAGE_KEY);
+      window.sessionStorage.removeItem(QUOTATION_DETAILS_STORAGE_KEY);
       const url = new URL(window.location.href);
+      let changed = false;
       if (url.searchParams.has('quotationsRequest')) {
         url.searchParams.delete('quotationsRequest');
+        changed = true;
+      }
+      if (url.searchParams.has('quotationId') && !url.searchParams.has('confirmedRequest')) {
+        url.searchParams.delete('quotationId');
+        changed = true;
+      }
+      if (url.searchParams.has('technicianId')) {
+        url.searchParams.delete('technicianId');
+        changed = true;
+      }
+      if (url.searchParams.has('flow')) {
+        url.searchParams.delete('flow');
+        changed = true;
+      }
+      if (changed) {
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const clearPersistedTrack = () => {
+    try {
+      window.sessionStorage.removeItem(TRACK_BOOKING_STORAGE_KEY);
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('trackBooking')) {
+        url.searchParams.delete('trackBooking');
         window.history.replaceState({}, '', url.pathname + url.search + url.hash);
       }
     } catch {
@@ -227,14 +412,55 @@ export const CustomerDashboard: React.FC = () => {
     if (nextTab !== 'booking_submitted') {
       clearPersistedSubmission();
     }
-    if (nextTab !== 'technician_quotations' && nextTab !== 'quotation_details') {
+    if (nextTab !== 'booking_confirmation') {
+      clearPersistedConfirmation();
+    }
+    if (nextTab !== 'track_technician') {
+      clearPersistedTrack();
+    }
+    if (
+      nextTab !== 'technician_quotations' &&
+      nextTab !== 'quotation_details' &&
+      nextTab !== 'offer_acceptance'
+    ) {
       clearPersistedQuotations();
     }
     setActiveTabState(nextTab);
   };
 
+  const openTrackTechnicianScreen = (
+    requestId: string,
+    returnTo: 'requests' | 'booking_confirmation' | 'home' = 'requests'
+  ) => {
+    clearPersistedSubmission();
+    clearPersistedConfirmation();
+    clearPersistedQuotations();
+    setTrackBookingId(requestId);
+    setTrackReturnTab(returnTo);
+    try {
+      window.sessionStorage.setItem(
+        TRACK_BOOKING_STORAGE_KEY,
+        JSON.stringify({ customerId: customer.id, requestId })
+      );
+      const url = new URL(window.location.href);
+      url.searchParams.set('trackBooking', requestId);
+      url.searchParams.delete('confirmedRequest');
+      url.searchParams.delete('quotationsRequest');
+      url.searchParams.delete('quotationId');
+      url.searchParams.delete('technicianId');
+      url.searchParams.delete('flow');
+      url.searchParams.delete('submittedRequest');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore
+    }
+    setActiveTabState('track_technician');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const openBookingSubmittedScreen = (requestId: string) => {
     clearPersistedQuotations();
+    clearPersistedConfirmation();
     setSubmittedRequestId(requestId);
     try {
       window.sessionStorage.setItem(
@@ -243,7 +469,11 @@ export const CustomerDashboard: React.FC = () => {
       );
       const url = new URL(window.location.href);
       url.searchParams.set('submittedRequest', requestId);
+      url.searchParams.delete('confirmedRequest');
       url.searchParams.delete('quotationsRequest');
+      url.searchParams.delete('quotationId');
+      url.searchParams.delete('technicianId');
+      url.searchParams.delete('flow');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     } catch {
       // Ignore
@@ -257,21 +487,116 @@ export const CustomerDashboard: React.FC = () => {
     returnTo: 'home' | 'requests' | 'booking_submitted' = 'requests'
   ) => {
     clearPersistedSubmission();
+    clearPersistedConfirmation();
     setQuotationsBookingId(requestId);
     setQuotationsReturnTab(returnTo);
     try {
+      window.sessionStorage.removeItem(QUOTATION_DETAILS_STORAGE_KEY);
       window.sessionStorage.setItem(
         QUOTATIONS_BOOKING_STORAGE_KEY,
         JSON.stringify({ customerId: customer.id, requestId })
       );
       const url = new URL(window.location.href);
       url.searchParams.set('quotationsRequest', requestId);
+      url.searchParams.delete('quotationId');
+      url.searchParams.delete('technicianId');
+      url.searchParams.delete('flow');
       url.searchParams.delete('submittedRequest');
+      url.searchParams.delete('confirmedRequest');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     } catch {
       // Ignore
     }
     setActiveTabState('technician_quotations');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openQuotationDetailsScreen = (target: SelectedQuotationTarget) => {
+    clearPersistedSubmission();
+    clearPersistedConfirmation();
+    setSelectedQuotationTarget(target);
+    try {
+      window.sessionStorage.setItem(
+        QUOTATION_DETAILS_STORAGE_KEY,
+        JSON.stringify({ customerId: customer.id, ...target, flow: 'details' })
+      );
+      const url = new URL(window.location.href);
+      url.searchParams.set('quotationsRequest', target.bookingId);
+      url.searchParams.set('quotationId', target.quotationId);
+      if (target.technicianId) {
+        url.searchParams.set('technicianId', target.technicianId);
+      }
+      url.searchParams.delete('flow');
+      url.searchParams.delete('submittedRequest');
+      url.searchParams.delete('confirmedRequest');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore
+    }
+    setActiveTabState('quotation_details');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openOfferAcceptanceScreen = (target: SelectedQuotationTarget) => {
+    clearPersistedSubmission();
+    clearPersistedConfirmation();
+    setSelectedQuotationTarget(target);
+    try {
+      window.sessionStorage.setItem(
+        QUOTATION_DETAILS_STORAGE_KEY,
+        JSON.stringify({ customerId: customer.id, ...target, flow: 'accept' })
+      );
+      const url = new URL(window.location.href);
+      url.searchParams.set('quotationsRequest', target.bookingId);
+      url.searchParams.set('quotationId', target.quotationId);
+      if (target.technicianId) {
+        url.searchParams.set('technicianId', target.technicianId);
+      }
+      url.searchParams.set('flow', 'accept');
+      url.searchParams.delete('submittedRequest');
+      url.searchParams.delete('confirmedRequest');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore
+    }
+    setActiveTabState('offer_acceptance');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openBookingConfirmationScreen = (
+    requestId: string,
+    quotationId?: string | null
+  ) => {
+    clearPersistedSubmission();
+    setConfirmedRequestId(requestId);
+    setConfirmedQuotationId(quotationId ?? null);
+    try {
+      window.sessionStorage.removeItem(QUOTATIONS_BOOKING_STORAGE_KEY);
+      window.sessionStorage.removeItem(QUOTATION_DETAILS_STORAGE_KEY);
+      window.sessionStorage.setItem(
+        BOOKING_CONFIRMATION_STORAGE_KEY,
+        JSON.stringify({
+          customerId: customer.id,
+          requestId,
+          quotationId: quotationId ?? null,
+        })
+      );
+      const url = new URL(window.location.href);
+      url.searchParams.set('confirmedRequest', requestId);
+      if (quotationId) {
+        url.searchParams.set('quotationId', quotationId);
+      } else {
+        url.searchParams.delete('quotationId');
+      }
+      url.searchParams.delete('quotationsRequest');
+      url.searchParams.delete('technicianId');
+      url.searchParams.delete('flow');
+      url.searchParams.delete('submittedRequest');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore
+    }
+    setActiveTabState('booking_confirmation');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -526,17 +851,49 @@ export const CustomerDashboard: React.FC = () => {
     }
   };
 
-  const formatNotifTime = (iso: string) => {
-    const date = new Date(iso);
-    return (
-      date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) +
-      ' · ' +
-      date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  const handleOpenCustomerNotification = (item: AppNotification) => {
+    markNotificationRead(item.id);
+    if (!item.requestId) return;
+
+    const targetReq = customerRequests.find((r) => r.id === item.requestId);
+    if (
+      item.actionRoute === 'track_technician' ||
+      item.eventType === 'technician_travelling' ||
+      item.eventType === 'technician_approaching'
+    ) {
+      openTrackTechnicianScreen(item.requestId, 'requests');
+      return;
+    }
+    if (
+      item.actionRoute === 'technician_quotations' ||
+      item.eventType === 'quotation_received' ||
+      item.eventType === 'technician_counter_offer'
+    ) {
+      if (!targetReq || targetReq.status === 'searching' || targetReq.status === 'submitted') {
+        openTechnicianQuotationsScreen(item.requestId, 'requests');
+        return;
+      }
+    }
+    if (
+      item.actionRoute === 'booking_confirmation' ||
+      item.eventType === 'booking_confirmed' ||
+      item.eventType === 'technician_accepted'
+    ) {
+      if (targetReq && (targetReq.status === 'assigned' || targetReq.status === 'travelling')) {
+        openBookingConfirmationScreen(item.requestId, item.assignmentId ?? null);
+        return;
+      }
+    }
+
+    setActiveTab('requests');
+    setRequestViewFilter(
+      targetReq?.status === 'completed' || targetReq?.status === 'cancelled' ? 'history' : 'active'
     );
+    setTrackedRequestId(item.requestId);
   };
 
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden flex flex-col bg-[#F8F7F2] text-[#17352B]">
+    <div className="min-h-dvh w-full overflow-x-hidden flex flex-col bg-transparent text-[#143321]">
       {activeTab === 'services' ? (
         <AllServicesScreen
           categories={HOME_SERVICE_CATEGORIES}
@@ -632,9 +989,7 @@ export const CustomerDashboard: React.FC = () => {
             }
           }}
           onViewQuotationDetails={(target) => {
-            setSelectedQuotationTarget(target);
-            setActiveTabState('quotation_details');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            openQuotationDetailsScreen(target);
           }}
           onOpenLiveTracker={(reqId) => {
             setActiveTab('requests');
@@ -664,19 +1019,100 @@ export const CustomerDashboard: React.FC = () => {
             }
           }}
           onAcceptedOffer={(reqId) => {
+            openBookingConfirmationScreen(
+              reqId,
+              selectedQuotationTarget?.quotationId ?? null
+            );
+          }}
+          onViewBookings={() => {
             setActiveTab('requests');
             setRequestViewFilter('active');
-            setTrackedRequestId(reqId);
+          }}
+          onViewTechnicianProfile={(tech) => setSelectedTechnician(tech)}
+          onProceedToAcceptOffer={() => {
+            const targetBookingId =
+              selectedQuotationTarget?.bookingId ?? quotationsBookingId;
+            const targetQuotationId = selectedQuotationTarget?.quotationId;
+            if (targetBookingId && targetQuotationId) {
+              openOfferAcceptanceScreen({
+                bookingId: targetBookingId,
+                quotationId: targetQuotationId,
+                technicianId: selectedQuotationTarget?.technicianId ?? '',
+              });
+            }
+          }}
+        />
+      ) : activeTab === 'offer_acceptance' ? (
+        <OfferAcceptanceScreen
+          bookingId={selectedQuotationTarget?.bookingId ?? quotationsBookingId}
+          technicianId={selectedQuotationTarget?.technicianId ?? null}
+          quotationId={selectedQuotationTarget?.quotationId ?? null}
+          activeTab={activeTab}
+          onNavigateTab={setActiveTab}
+          onBack={() => {
+            if (selectedQuotationTarget) {
+              openQuotationDetailsScreen(selectedQuotationTarget);
+            } else if (quotationsBookingId) {
+              openTechnicianQuotationsScreen(quotationsBookingId, quotationsReturnTab);
+            } else {
+              setActiveTab('requests');
+            }
+          }}
+          onBackToQuotations={(reqId) =>
+            openTechnicianQuotationsScreen(reqId, quotationsReturnTab)
+          }
+          onAcceptedOffer={(reqId) => {
+            openBookingConfirmationScreen(
+              reqId,
+              selectedQuotationTarget?.quotationId ?? null
+            );
           }}
           onViewBookings={() => {
             setActiveTab('requests');
             setRequestViewFilter('active');
           }}
         />
+      ) : activeTab === 'booking_confirmation' ? (
+        <BookingConfirmationScreen
+          bookingId={confirmedRequestId}
+          quotationId={confirmedQuotationId}
+          activeTab={activeTab}
+          onNavigateTab={setActiveTab}
+          onBack={() => {
+            setActiveTab('requests');
+            setRequestViewFilter('active');
+          }}
+          onTrackBooking={(reqId) => {
+            openTrackTechnicianScreen(reqId, 'booking_confirmation');
+          }}
+          onViewBookingDetails={() => {
+            setActiveTab('requests');
+            setRequestViewFilter('active');
+          }}
+          onGoHome={() => setActiveTab('home')}
+        />
+      ) : activeTab === 'track_technician' ? (
+        <TrackTechnicianScreen
+          bookingId={trackBookingId}
+          activeTab={activeTab}
+          onNavigateTab={setActiveTab}
+          onBack={() => {
+            if (trackReturnTab === 'booking_confirmation' && trackBookingId) {
+              openBookingConfirmationScreen(trackBookingId, confirmedQuotationId);
+            } else {
+              setActiveTab(trackReturnTab === 'home' ? 'home' : 'requests');
+            }
+          }}
+          onOpenDetailedTracker={(reqId) => {
+            setActiveTab('requests');
+            setRequestViewFilter('active');
+            setTrackedRequestId(reqId);
+          }}
+        />
       ) : (
         <>
           {/* Page 02 Customer Header */}
-          <header className="sticky top-0 z-30 bg-[#F8F7F2]/95 backdrop-blur-md border-b border-[#087F5B]/10">
+          <header className="sticky top-0 z-30 fixnow-glass-bar border-b">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: FixNow Brand + Location Selector */}
           <div className="flex items-center gap-2 sm:gap-3.5 min-w-0">
@@ -684,20 +1120,20 @@ export const CustomerDashboard: React.FC = () => {
               type="button"
               onClick={() => setActiveTab('home')}
               aria-label="Go to FixNow Home"
-              className="shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B]"
+              className="shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16803C]"
             >
-              <BrandMark size="sm" />
+              <BrandMark size="sm" showTagline taglineClassName="hidden sm:block" />
             </button>
 
             <button
               type="button"
               onClick={openLocationModal}
               aria-label="Change current location"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#EAF6F0]/60 border border-[#087F5B]/15 text-xs font-semibold text-[#17352B] transition-colors min-w-0 max-w-[126px] min-[390px]:max-w-[154px] sm:max-w-[230px]"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-white/65 hover:bg-[#DCFCE7]/75 border border-white/75 text-xs font-semibold text-[#143321] transition-colors min-w-0 max-w-[96px] min-[360px]:max-w-[126px] min-[390px]:max-w-[154px] sm:max-w-[230px]"
             >
-              <MapPin className="w-3.5 h-3.5 text-[#087F5B] shrink-0" />
+              <MapPin className="w-3.5 h-3.5 text-[#16803C] shrink-0" />
               <span className="truncate">{customer.area || 'Select location'}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             </button>
           </div>
 
@@ -723,8 +1159,8 @@ export const CustomerDashboard: React.FC = () => {
                   onClick={() => setActiveTab(navItem.id)}
                   className={`py-2 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
-                      ? 'border-[#087F5B] text-[#087F5B] font-semibold'
-                      : 'border-transparent text-slate-600 hover:text-[#17352B]'
+                      ? 'border-[#16803C] text-[#16803C] font-semibold'
+                      : 'border-transparent text-slate-600 hover:text-[#143321]'
                   }`}
                 >
                   {navItem.label}
@@ -741,13 +1177,13 @@ export const CustomerDashboard: React.FC = () => {
               aria-label="Notifications"
               className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
                 activeTab === 'notifications'
-                  ? 'bg-[#EAF6F0] border-[#087F5B]/40 text-[#087F5B]'
-                  : 'bg-white border-[#087F5B]/15 text-[#17352B] hover:bg-[#EAF6F0]/60'
+                  ? 'bg-[#DCFCE7]/80 border-[#16803C]/40 text-[#16803C]'
+                  : 'bg-white/65 border-white/75 text-[#143321] hover:bg-[#DCFCE7]/75'
               }`}
             >
               <Bell className="w-[18px] h-[18px]" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#087F5B] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#16803C] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {unreadCount}
                 </span>
               )}
@@ -758,7 +1194,7 @@ export const CustomerDashboard: React.FC = () => {
               onClick={() => setActiveTab('profile')}
               aria-label="Open customer profile"
               className={`rounded-full p-0.5 border-2 transition-colors ${
-                activeTab === 'profile' ? 'border-[#087F5B]' : 'border-transparent hover:border-[#10A878]/50'
+                activeTab === 'profile' ? 'border-[#16803C]' : 'border-transparent hover:border-[#22B14C]/50'
               }`}
             >
               <UserAvatar
@@ -778,7 +1214,7 @@ export const CustomerDashboard: React.FC = () => {
             {/* 2. Greeting Section */}
             <section className="flex items-end justify-between gap-4">
               <div className="min-w-0">
-                <h1 className="font-display text-[22px] sm:text-3xl font-bold text-[#17352B] tracking-tight leading-tight">
+                <h1 className="font-display text-[22px] sm:text-3xl font-bold text-[#143321] tracking-tight leading-tight">
                   Good evening{firstName ? `, ${firstName}` : ''}!
                 </h1>
                 <p className="text-sm sm:text-[15px] text-slate-600 font-normal mt-1">
@@ -788,7 +1224,7 @@ export const CustomerDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openCreateRequest()}
-                className="hidden sm:inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-[#087F5B] hover:bg-[#066749] text-white text-sm font-semibold min-h-[44px] shadow-xs transition-colors shrink-0 whitespace-nowrap"
+                className="hidden sm:inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold min-h-[44px] shadow-xs transition-colors shrink-0 whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>Request a Repair</span>
@@ -798,7 +1234,7 @@ export const CustomerDashboard: React.FC = () => {
             {/* 3. Search Bar */}
             <section aria-label="Search home services" className="space-y-3">
               <div className="relative">
-                <Search className="w-4 h-4 text-[#087F5B] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#16803C] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <label htmlFor="home-service-search" className="sr-only">
                   Search for a service
                 </label>
@@ -814,14 +1250,14 @@ export const CustomerDashboard: React.FC = () => {
                     }
                   }}
                   placeholder="Search for a service..."
-                  className="w-full h-12 pl-11 pr-20 rounded-2xl bg-white border border-[#087F5B]/15 text-sm text-[#17352B] placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#087F5B]"
+                  className="w-full h-12 pl-11 pr-20 rounded-2xl fixnow-glass-input text-sm text-[#143321] placeholder:text-slate-500 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#16803C]"
                 />
                 {searchQuery.trim() && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#087F5B] hover:bg-[#EAF6F0]"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#16803C] hover:bg-[#ECFDF3]"
                   >
                     Clear
                   </button>
@@ -829,9 +1265,9 @@ export const CustomerDashboard: React.FC = () => {
               </div>
 
               {searchQuery.trim() && (
-                <div className="bg-white rounded-2xl border border-[#087F5B]/15 p-4 shadow-xs space-y-3">
+                <div className="fixnow-glass-card rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#17352B] tabular-nums">
+                    <p className="text-xs font-semibold text-[#143321] tabular-nums">
                       {homeSearchResults.length} matching service{homeSearchResults.length === 1 ? '' : 's'}
                     </p>
                     <button
@@ -840,7 +1276,7 @@ export const CustomerDashboard: React.FC = () => {
                         setCategoryFilter('all');
                         setActiveTab('services');
                       }}
-                      className="text-xs font-semibold text-[#087F5B] hover:underline"
+                      className="text-xs font-semibold text-[#16803C] hover:underline"
                     >
                       Open full catalog
                     </button>
@@ -857,12 +1293,12 @@ export const CustomerDashboard: React.FC = () => {
                           key={problem.id}
                           type="button"
                           onClick={() => openServiceDetails(problem.id, 'home')}
-                          className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#EAF6F0]/50 rounded-xl px-2 -mx-2 transition-colors min-h-[44px]"
+                          className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#ECFDF3]/50 rounded-xl px-2 -mx-2 transition-colors min-h-[44px]"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <CategoryIllustration categoryId={problem.categoryId} className="w-9 h-9" />
                             <div className="min-w-0">
-                              <p className="text-sm font-semibold text-[#17352B] truncate">
+                              <p className="text-sm font-semibold text-[#143321] truncate">
                                 {problem.name}
                               </p>
                               <p className="text-xs text-slate-500 truncate">
@@ -870,7 +1306,7 @@ export const CustomerDashboard: React.FC = () => {
                               </p>
                             </div>
                           </div>
-                          <span className="text-xs font-semibold text-[#087F5B] shrink-0">
+                          <span className="text-xs font-semibold text-[#16803C] shrink-0">
                             View Details
                           </span>
                         </button>
@@ -884,39 +1320,43 @@ export const CustomerDashboard: React.FC = () => {
             {/* 4. Light-Mint Promotional Banner */}
             <section
               aria-label="FixNow Home Services Promo"
-              className="rounded-3xl bg-gradient-to-br from-[#EAF6F0] via-[#E1F3EA] to-[#D4EDE0] border border-[#087F5B]/12 p-4 sm:p-7 overflow-hidden shadow-xs"
+              className="rounded-3xl fixnow-mint-glass p-4 sm:p-7 overflow-hidden"
             >
-              <div className="grid grid-cols-12 items-center gap-2.5 sm:gap-6">
-                <div className="col-span-7 space-y-2.5 sm:space-y-3 min-w-0">
-                  <h2 className="font-display text-[17px] min-[390px]:text-lg sm:text-2xl font-bold text-[#17352B] leading-tight text-balance">
+              <div className="flex flex-col-reverse sm:grid sm:grid-cols-12 items-center gap-4 sm:gap-6">
+                <div className="w-full sm:col-span-6 lg:col-span-7 space-y-2 sm:space-y-2.5 min-w-0 text-center sm:text-left">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#16803C]">
+                    {FIXNOW_TAGLINE}
+                  </p>
+                  <h2 className="font-display text-lg sm:text-2xl font-bold text-[#143321] leading-tight text-balance">
                     Your Home, in Good Hands.
                   </h2>
-                  <p className="text-xs sm:text-sm text-[#17352B]/80 font-normal leading-relaxed max-w-sm">
+                  <p className="text-xs sm:text-sm text-[#143321]/80 font-normal leading-relaxed max-w-sm mx-auto sm:mx-0">
                     Find trusted professionals for all your everyday home needs.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategoryFilter('all');
-                      setActiveTab('services');
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 rounded-full bg-[#087F5B] hover:bg-[#066749] text-white text-xs sm:text-sm font-semibold min-h-[42px] shadow-xs transition-colors whitespace-nowrap"
-                  >
-                    <span>Explore Services</span>
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                  </button>
+                  <div className="pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategoryFilter('all');
+                        setActiveTab('services');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-semibold min-h-[42px] shadow-xs transition-colors whitespace-nowrap"
+                    >
+                      <span>Explore Services</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="col-span-5 flex items-center justify-end">
+                <div className="w-full sm:col-span-6 lg:col-span-5 flex items-center justify-center sm:justify-end">
                   {bannerImgFailed ? (
-                    <HeroBannerVisual className="w-full max-w-[165px] sm:max-w-[240px] h-auto" />
+                    <HeroBannerVisual className="w-full max-w-[240px] sm:max-w-[280px] h-auto" />
                   ) : (
                     <img
-                      src={welcomeTeamIllustration}
-                      alt="Verified FixNow home repair team"
-                      referrerPolicy="no-referrer"
+                      src="/assets/aistudio/Modern_Home_Services_Hero_Banner__1__89cb5c4d.png"
+                      alt="FixNow modern home services illustration with tools, location pin, and repair icons"
                       onError={() => setBannerImgFailed(true)}
-                      className="w-full max-w-[165px] sm:max-w-[250px] h-auto object-contain select-none mix-blend-multiply [mask-image:radial-gradient(ellipse_90%_88%_at_50%_50%,black_66%,transparent_100%)]"
+                      className="block w-full max-w-[280px] min-[420px]:max-w-[320px] sm:max-w-full max-h-[190px] sm:max-h-[220px] lg:max-h-[240px] h-auto object-contain select-none border-0 outline-none shadow-none bg-transparent"
                     />
                   )}
                 </div>
@@ -924,15 +1364,18 @@ export const CustomerDashboard: React.FC = () => {
             </section>
 
             {/* 5. Service Categories */}
-            <section aria-label="Service Categories" className="space-y-3.5">
+            <section
+              aria-label="Service Categories"
+              className="fixnow-transparent-card rounded-2xl p-4 space-y-3"
+            >
               <div className="flex items-center justify-between gap-3">
-                <h2 className="font-display text-base sm:text-lg font-semibold text-[#17352B]">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[#0D3B20]">
                   Service Categories
                 </h2>
                 <button
                   type="button"
                   onClick={() => jumpToCategory('all')}
-                  className="text-xs font-semibold text-[#087F5B] hover:text-[#066749] inline-flex items-center gap-0.5 min-h-[40px] whitespace-nowrap shrink-0"
+                  className="text-xs font-semibold text-[#16803C] hover:text-[#11662F] inline-flex items-center gap-0.5 min-h-[40px] whitespace-nowrap shrink-0"
                 >
                   <span>All Categories</span>
                   <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -947,12 +1390,12 @@ export const CustomerDashboard: React.FC = () => {
                       key={cat.id}
                       type="button"
                       onClick={() => jumpToCategory(cat.id)}
-                      className="group flex flex-col items-center justify-start text-center gap-2 py-1.5 px-0.5 sm:p-2 rounded-2xl hover:bg-white/80 transition-colors min-h-[44px]"
+                      className="group flex flex-col items-center justify-start text-center gap-2 py-1.5 px-0.5 sm:p-2 rounded-2xl hover:bg-white/35 transition-colors min-h-[44px]"
                     >
-                      <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#EAF6F0] group-hover:bg-[#D9EFE4] border border-[#087F5B]/12 text-[#087F5B] flex items-center justify-center shadow-2xs transition-colors shrink-0">
+                      <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl fixnow-mint-glass group-hover:bg-[#DCFCE7]/85 text-[#16803C] flex items-center justify-center transition-colors shrink-0">
                         <Icon className="w-6 h-6 sm:w-7 sm:h-7" />
                       </span>
-                      <span className="min-h-[2.25rem] flex items-start justify-center text-[11px] sm:text-xs font-semibold text-[#17352B] leading-[1.25] text-balance">
+                      <span className="min-h-[2.25rem] flex items-start justify-center text-[11px] sm:text-xs font-semibold text-[#143321] leading-[1.25] text-balance">
                         {cat.label}
                       </span>
                     </button>
@@ -964,7 +1407,7 @@ export const CustomerDashboard: React.FC = () => {
             {/* 6. Popular Services (Horizontally Swipeable, Hidden Scrollbar) */}
             <section aria-label="Popular Services" className="space-y-3.5">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="font-display text-base sm:text-lg font-semibold text-[#17352B]">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[#143321]">
                   Popular Services
                 </h2>
                 <button
@@ -973,7 +1416,7 @@ export const CustomerDashboard: React.FC = () => {
                     setCategoryFilter('all');
                     setActiveTab('services');
                   }}
-                  className="text-xs font-semibold text-[#087F5B] hover:text-[#066749] inline-flex items-center gap-0.5 min-h-[40px] whitespace-nowrap shrink-0"
+                  className="text-xs font-semibold text-[#16803C] hover:text-[#11662F] inline-flex items-center gap-0.5 min-h-[40px] whitespace-nowrap shrink-0"
                 >
                   <span>View All</span>
                   <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -981,8 +1424,8 @@ export const CustomerDashboard: React.FC = () => {
               </div>
 
               {popularProblems.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-[#087F5B]/12 p-6 text-center">
-                  <p className="text-sm font-semibold text-[#17352B]">No services match your filter</p>
+                <div className="fixnow-glass-card rounded-2xl p-6 text-center">
+                  <p className="text-sm font-semibold text-[#143321]">No services match your filter</p>
                   <p className="text-xs text-slate-500 mt-1">
                     Clear your search keyword to browse all available home services.
                   </p>
@@ -993,18 +1436,18 @@ export const CustomerDashboard: React.FC = () => {
                     {popularProblems.map((problem) => (
                       <div
                         key={problem.id}
-                        className="w-[232px] sm:w-[252px] shrink-0 snap-start bg-white rounded-2xl border border-[#087F5B]/10 p-4 shadow-2xs flex flex-col justify-between gap-3.5"
+                        className="w-[232px] sm:w-[252px] shrink-0 snap-start fixnow-glass-card rounded-2xl p-4 flex flex-col justify-between gap-3.5"
                       >
                         <div className="flex flex-col gap-2.5 min-w-0">
                           <div className="flex items-center justify-between gap-2 min-w-0">
                             <CategoryIllustration categoryId={problem.categoryId} className="w-10 h-10 shrink-0" />
-                            <span className="text-[11px] font-medium text-[#087F5B] whitespace-nowrap shrink-0">
+                            <span className="text-[11px] font-medium text-[#16803C] whitespace-nowrap shrink-0">
                               {CATEGORY_CARD_TAGS[problem.categoryId]}
                             </span>
                           </div>
 
                           <div className="min-w-0 space-y-1">
-                            <h3 className="font-display text-[15px] font-semibold text-[#17352B] leading-snug line-clamp-2 min-h-[2.45rem]">
+                            <h3 className="font-display text-[15px] font-semibold text-[#143321] leading-snug line-clamp-2 min-h-[2.45rem]">
                               {problem.name}
                             </h3>
                             <p className="text-xs text-slate-600 font-normal leading-relaxed line-clamp-2 min-h-[2.45rem]">
@@ -1020,7 +1463,7 @@ export const CustomerDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => openServiceDetails(problem.id, 'home')}
-                          className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#EAF6F0] hover:bg-[#D7EFE3] text-[#087F5B] text-xs font-semibold inline-flex items-center justify-center text-center whitespace-nowrap transition-colors"
+                          className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#ECFDF3] hover:bg-[#D7EFE3] text-[#16803C] text-xs font-semibold inline-flex items-center justify-center text-center whitespace-nowrap transition-colors"
                         >
                           View Details
                         </button>
@@ -1034,7 +1477,7 @@ export const CustomerDashboard: React.FC = () => {
             {/* 7. Recommended Professionals */}
             <section aria-label="Recommended Professionals" className="space-y-3.5">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="font-display text-base sm:text-lg font-semibold text-[#17352B]">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[#143321]">
                   Recommended Professionals
                 </h2>
                 {verifiedTechniciansWithDistance.length > 0 && (
@@ -1045,11 +1488,11 @@ export const CustomerDashboard: React.FC = () => {
               </div>
 
               {verifiedTechniciansWithDistance.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-[#087F5B]/10 px-6 py-7 text-center shadow-2xs flex flex-col items-center">
-                  <div className="w-11 h-11 rounded-2xl bg-[#EAF6F0] text-[#087F5B] flex items-center justify-center mb-3">
+                <div className="fixnow-glass-card rounded-2xl px-6 py-7 text-center flex flex-col items-center">
+                  <div className="w-11 h-11 rounded-2xl fixnow-mint-glass text-[#16803C] flex items-center justify-center mb-3">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
-                  <p className="text-sm font-semibold text-[#17352B]">
+                  <p className="text-sm font-semibold text-[#143321]">
                     No professionals available right now.
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
@@ -1061,7 +1504,7 @@ export const CustomerDashboard: React.FC = () => {
                   {verifiedTechniciansWithDistance.map(({ tech, distanceKm }) => (
                     <div
                       key={tech.id}
-                      className="bg-white rounded-2xl border border-[#087F5B]/10 p-4 shadow-2xs flex flex-col justify-between gap-3.5"
+                      className="fixnow-glass-card rounded-2xl p-4 flex flex-col justify-between gap-3.5"
                     >
                       <div className="flex items-start gap-3 min-w-0">
                         <UserAvatar
@@ -1071,10 +1514,10 @@ export const CustomerDashboard: React.FC = () => {
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="text-sm font-bold text-[#17352B] truncate">
+                            <p className="text-sm font-bold text-[#143321] truncate">
                               {tech.fullName}
                             </p>
-                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#087F5B]">
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#16803C]">
                               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                               Verified
                             </span>
@@ -1089,13 +1532,13 @@ export const CustomerDashboard: React.FC = () => {
                                 : 'New specialist'}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span className="capitalize font-medium text-[#17352B]">
+                            <span className="capitalize font-medium text-[#143321]">
                               {tech.availability}
                             </span>
                             {typeof distanceKm === 'number' && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="text-[#087F5B] font-semibold">
+                                <span className="text-[#16803C] font-semibold">
                                   {formatDistanceKm(distanceKm)}
                                 </span>
                               </>
@@ -1107,7 +1550,7 @@ export const CustomerDashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setSelectedTechnician(tech)}
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#087F5B]/20 hover:bg-[#EAF6F0]/60 text-xs font-semibold text-[#17352B] inline-flex items-center justify-center text-center whitespace-nowrap transition-colors"
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#16803C]/20 hover:bg-[#ECFDF3]/60 text-xs font-semibold text-[#143321] inline-flex items-center justify-center text-center whitespace-nowrap transition-colors"
                       >
                         View Profile
                       </button>
@@ -1123,7 +1566,7 @@ export const CustomerDashboard: React.FC = () => {
                 <div className="flex items-start gap-3">
                   <Star className="w-5 h-5 text-amber-500 fill-amber-500 shrink-0 mt-0.5" />
                   <div>
-                    <h2 className="font-display text-sm font-semibold text-[#17352B]">
+                    <h2 className="font-display text-sm font-semibold text-[#143321]">
                       Rate Your Completed Repair
                     </h2>
                     <p className="text-xs text-slate-700 mt-0.5">
@@ -1135,7 +1578,7 @@ export const CustomerDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setTrackedRequestId(unreviewedCompletedRequests[0].id)}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs font-semibold min-h-[42px] inline-flex items-center justify-center text-center whitespace-nowrap shrink-0"
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold min-h-[42px] inline-flex items-center justify-center text-center whitespace-nowrap shrink-0"
                 >
                   Rate &amp; Review
                 </button>
@@ -1146,13 +1589,13 @@ export const CustomerDashboard: React.FC = () => {
             {customerRequests.length > 0 && (
               <section aria-label="Recent Bookings" className="space-y-3.5">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="font-display text-base sm:text-lg font-semibold text-[#17352B]">
+                  <h2 className="font-display text-base sm:text-lg font-semibold text-[#143321]">
                     Recent Bookings
                   </h2>
                   <button
                     type="button"
                     onClick={() => setActiveTab('requests')}
-                    className="text-xs font-semibold text-[#087F5B] hover:text-[#066749] inline-flex items-center gap-0.5 min-h-[40px] whitespace-nowrap shrink-0"
+                    className="text-xs font-semibold text-[#16803C] hover:text-[#11662F] inline-flex items-center gap-0.5 min-h-[40px] whitespace-nowrap shrink-0"
                   >
                     <span>All Bookings</span>
                     <ChevronRight className="w-3.5 h-3.5 shrink-0" />
@@ -1167,17 +1610,17 @@ export const CustomerDashboard: React.FC = () => {
                     return (
                       <div
                         key={req.id}
-                        className="bg-white rounded-2xl border border-[#087F5B]/10 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        className="fixnow-glass-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="font-semibold text-[#087F5B]">
+                            <span className="font-semibold text-[#16803C]">
                               {LIFECYCLE_LABELS[req.status]}
                             </span>
                             <span aria-hidden="true" className="text-slate-300">·</span>
                             <span className="font-mono text-slate-500">{req.id}</span>
                           </div>
-                          <h3 className="font-display text-base font-semibold text-[#17352B]">
+                          <h3 className="font-display text-base font-semibold text-[#143321]">
                             {req.problemName}
                           </h3>
                           <p className="text-xs text-slate-500">
@@ -1190,23 +1633,36 @@ export const CustomerDashboard: React.FC = () => {
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (req.status === 'searching' || req.status === 'submitted') {
-                              openTechnicianQuotationsScreen(req.id, 'home');
-                            } else {
-                              setTrackedRequestId(req.id);
-                            }
-                          }}
-                          className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs font-semibold inline-flex items-center justify-center text-center whitespace-nowrap shrink-0 transition-colors"
-                        >
-                          {req.status === 'searching' || req.status === 'submitted'
-                            ? openOffersCount > 0
-                              ? `View Offers (${openOffersCount})`
-                              : 'View Quotations'
-                            : 'View Details'}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+                          {req.assignedTechnicianId &&
+                            req.status !== 'completed' &&
+                            req.status !== 'cancelled' && (
+                              <button
+                                type="button"
+                                onClick={() => openTrackTechnicianScreen(req.id, 'home')}
+                                className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl bg-[#ECFDF3] hover:bg-[#D7EFE3] border border-[#16803C]/20 text-[#16803C] text-xs font-semibold inline-flex items-center justify-center text-center whitespace-nowrap transition-colors"
+                              >
+                                Track Live
+                              </button>
+                            )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (req.status === 'searching' || req.status === 'submitted') {
+                                openTechnicianQuotationsScreen(req.id, 'home');
+                              } else {
+                                setTrackedRequestId(req.id);
+                              }
+                            }}
+                            className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold inline-flex items-center justify-center text-center whitespace-nowrap transition-colors"
+                          >
+                            {req.status === 'searching' || req.status === 'submitted'
+                              ? openOffersCount > 0
+                                ? `View Offers (${openOffersCount})`
+                                : 'View Quotations'
+                              : 'View Details'}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -1218,25 +1674,25 @@ export const CustomerDashboard: React.FC = () => {
 
         {activeTab === 'requests' && (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-1">
               <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#17352B]">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
                   My Bookings &amp; History
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
+                <p className="text-xs sm:text-sm text-[#143321]/80 font-normal mt-1">
                   Compare technician rate offers, track live arrival, or rate completed repairs.
                 </p>
               </div>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
-                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-[#EAF6F0] rounded-xl">
+                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-[#DCFCE7]/60 border border-white/65 backdrop-blur-sm rounded-xl">
                   <button
                     type="button"
                     onClick={() => setRequestViewFilter('active')}
                     className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center text-center min-h-[40px] ${
                       requestViewFilter === 'active'
-                        ? 'bg-white text-[#087F5B] shadow-xs'
-                        : 'text-[#17352B]/75 hover:text-[#17352B]'
+                        ? 'bg-[#16803C] text-white shadow-xs'
+                        : 'text-[#143321]/80 hover:text-[#143321]'
                     }`}
                   >
                     Active ({activeRequests.length})
@@ -1246,8 +1702,8 @@ export const CustomerDashboard: React.FC = () => {
                     onClick={() => setRequestViewFilter('history')}
                     className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center text-center min-h-[40px] ${
                       requestViewFilter === 'history'
-                        ? 'bg-white text-[#087F5B] shadow-xs'
-                        : 'text-[#17352B]/75 hover:text-[#17352B]'
+                        ? 'bg-[#16803C] text-white shadow-xs'
+                        : 'text-[#143321]/80 hover:text-[#143321]'
                     }`}
                   >
                     History ({completedRequests.length})
@@ -1257,7 +1713,7 @@ export const CustomerDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openCreateRequest()}
-                  className="px-4 py-2.5 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center whitespace-nowrap shrink-0"
+                  className="px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center whitespace-nowrap shrink-0"
                 >
                   + New Booking
                 </button>
@@ -1266,15 +1722,15 @@ export const CustomerDashboard: React.FC = () => {
 
             {requestViewFilter === 'active' ? (
               activeRequests.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-[#087F5B]/12 p-10 text-center space-y-3">
-                  <p className="text-sm font-semibold text-[#17352B]">No active repair bookings</p>
-                  <p className="text-xs text-slate-500">
+                <div className="fixnow-glass-card rounded-2xl p-10 text-center space-y-3">
+                  <p className="text-sm font-semibold text-[#143321]">No active repair bookings</p>
+                  <p className="text-xs text-slate-600">
                     Need an electrician, plumber, AC service, or carpenter? Submit a request in under a minute.
                   </p>
                   <button
                     type="button"
                     onClick={() => openCreateRequest()}
-                    className="px-5 py-2.5 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs font-semibold"
+                    className="px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold"
                   >
                     Create Service Request
                   </button>
@@ -1288,7 +1744,7 @@ export const CustomerDashboard: React.FC = () => {
                     return (
                       <div
                         key={req.id}
-                        className="bg-white rounded-2xl border border-[#087F5B]/10 p-6 space-y-4 shadow-2xs"
+                        className="fixnow-glass-card rounded-2xl p-6 space-y-4"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
@@ -1296,11 +1752,11 @@ export const CustomerDashboard: React.FC = () => {
                               {req.id} · <span className="font-sans">{CATEGORY_SHORT_LABELS[req.categoryId]}</span> ·{' '}
                               <span className="font-sans capitalize">{req.urgency} priority</span>
                             </p>
-                            <h2 className="font-display text-lg font-semibold text-[#17352B] mt-1">
+                            <h2 className="font-display text-lg font-semibold text-[#143321] mt-1">
                               {req.problemName}
                             </h2>
                           </div>
-                          <span className="text-xs font-semibold text-[#087F5B]">
+                          <span className="text-xs font-semibold text-[#16803C]">
                             {LIFECYCLE_LABELS[req.status]}
                           </span>
                         </div>
@@ -1309,17 +1765,17 @@ export const CustomerDashboard: React.FC = () => {
 
                         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
                           <span className="inline-flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-[#087F5B]" />
+                            <MapPin className="w-3.5 h-3.5 text-[#16803C]" />
                             {req.area}
                           </span>
                           {req.assignedTechnicianName && (
                             <span className="inline-flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-[#087F5B]" />
+                              <CheckCircle2 className="w-3.5 h-3.5 text-[#16803C]" />
                               Technician: {req.assignedTechnicianName}
                             </span>
                           )}
                           {req.agreedRate && (
-                            <span className="inline-flex items-center gap-1.5 font-semibold text-[#087F5B] tabular-nums">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-[#16803C] tabular-nums">
                               Agreed Rate: {formatPKR(req.agreedRate)}
                             </span>
                           )}
@@ -1335,7 +1791,7 @@ export const CustomerDashboard: React.FC = () => {
                               Estimate awaiting your approval: {formatPKR(req.estimate.totalCost)}
                             </span>
                           ) : req.status === 'searching' && openOffersCount > 0 ? (
-                            <span className="text-xs font-semibold text-[#087F5B] tabular-nums">
+                            <span className="text-xs font-semibold text-[#16803C] tabular-nums">
                               {openOffersCount} technician rate offer{openOffersCount > 1 ? 's' : ''} ready to review &amp; negotiate
                             </span>
                           ) : (
@@ -1344,25 +1800,38 @@ export const CustomerDashboard: React.FC = () => {
                             </span>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (req.status === 'searching' || req.status === 'submitted') {
-                                openTechnicianQuotationsScreen(req.id, 'requests');
-                              } else {
-                                setTrackedRequestId(req.id);
-                              }
-                            }}
-                            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
-                          >
-                            {req.status === 'estimate_submitted'
-                              ? 'Review Estimate & Track'
-                              : req.status === 'searching' && openOffersCount > 0
-                                ? `Check & Select Offers (${openOffersCount})`
-                                : req.status === 'searching' || req.status === 'submitted'
-                                  ? 'View Quotations'
-                                  : 'View Details'}
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                            {req.assignedTechnicianId &&
+                              req.status !== 'completed' &&
+                              req.status !== 'cancelled' && (
+                                <button
+                                  type="button"
+                                  onClick={() => openTrackTechnicianScreen(req.id, 'requests')}
+                                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-[#ECFDF3] hover:bg-[#D7EFE3] border border-[#16803C]/20 text-[#16803C] text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center whitespace-nowrap"
+                                >
+                                  Track Live Map
+                                </button>
+                              )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (req.status === 'searching' || req.status === 'submitted') {
+                                  openTechnicianQuotationsScreen(req.id, 'requests');
+                                } else {
+                                  setTrackedRequestId(req.id);
+                                }
+                              }}
+                              className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                            >
+                              {req.status === 'estimate_submitted'
+                                ? 'Review Estimate & Track'
+                                : req.status === 'searching' && openOffersCount > 0
+                                  ? `Check & Select Offers (${openOffersCount})`
+                                  : req.status === 'searching' || req.status === 'submitted'
+                                    ? 'View Quotations'
+                                    : 'View Details'}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1370,9 +1839,9 @@ export const CustomerDashboard: React.FC = () => {
                 </div>
               )
             ) : completedRequests.length === 0 && customerHistory.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-[#087F5B]/12 p-10 text-center">
-                <p className="text-sm font-semibold text-[#17352B]">No completed services yet</p>
-                <p className="text-xs text-slate-500 mt-1">
+              <div className="fixnow-glass-card rounded-2xl p-10 text-center">
+                <p className="text-sm font-semibold text-[#143321]">No completed services yet</p>
+                <p className="text-xs text-slate-600 mt-1">
                   Completed repairs and final PKR receipts will appear here.
                 </p>
               </div>
@@ -1384,14 +1853,14 @@ export const CustomerDashboard: React.FC = () => {
                   return (
                     <div
                       key={req.id}
-                      className="bg-white rounded-2xl border border-[#087F5B]/10 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs"
+                      className="fixnow-glass-card rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
                       <div className="space-y-1.5">
                         <p className="font-mono text-xs text-slate-500">
                           {req.id} · <span className="font-sans">{CATEGORY_SHORT_LABELS[req.categoryId]}</span> ·{' '}
                           <span className="font-sans">{new Date(req.updatedAt).toLocaleDateString()}</span>
                         </p>
-                        <h2 className="font-display text-lg font-semibold text-[#17352B]">
+                        <h2 className="font-display text-lg font-semibold text-[#143321]">
                           {req.problemName}
                         </h2>
                         <p className="text-xs sm:text-[13px] text-slate-600 font-normal">
@@ -1400,7 +1869,7 @@ export const CustomerDashboard: React.FC = () => {
                         {reqReview ? (
                           <div className="flex items-center gap-2 pt-1">
                             <StarRatingDisplay rating={reqReview.rating} />
-                            <span className="text-xs font-medium text-[#087F5B]">
+                            <span className="text-xs font-medium text-[#16803C]">
                               Rated {reqReview.rating}/5
                             </span>
                           </div>
@@ -1416,7 +1885,7 @@ export const CustomerDashboard: React.FC = () => {
                       <div className="flex flex-col items-stretch sm:items-end justify-between gap-2.5 shrink-0 w-full sm:w-auto">
                         <div className="flex sm:block items-center justify-between sm:text-right">
                           <p className="text-[11px] text-slate-500">Final Cost</p>
-                          <p className="font-display text-lg font-bold text-[#087F5B] tabular-nums">
+                          <p className="font-display text-lg font-bold text-[#16803C] tabular-nums">
                             {formatPKR(req.estimate?.totalCost ?? req.agreedRate ?? 0)}
                           </p>
                         </div>
@@ -1425,8 +1894,8 @@ export const CustomerDashboard: React.FC = () => {
                           onClick={() => setTrackedRequestId(req.id)}
                           className={`w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center ${
                             !reqReview && req.assignedTechnicianId
-                              ? 'bg-[#087F5B] hover:bg-[#066749] text-white'
-                              : 'border border-[#087F5B]/25 hover:bg-[#EAF6F0]/60 text-[#17352B]'
+                              ? 'bg-[#16803C] hover:bg-[#11662F] text-white'
+                              : 'border border-[#16803C]/25 hover:bg-[#ECFDF3]/60 text-[#143321]'
                           }`}
                         >
                           {!reqReview && req.assignedTechnicianId
@@ -1443,80 +1912,23 @@ export const CustomerDashboard: React.FC = () => {
         )}
 
         {activeTab === 'notifications' && (
-          <div className="max-w-2xl mx-auto space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#17352B]">
-                  Notifications
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                  Updates on technician rate offers, booking status, and estimates.
-                </p>
-              </div>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllNotificationsRead}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EAF6F0] hover:bg-[#D7EFE3] text-[#087F5B] text-xs font-semibold min-h-[40px] shrink-0"
-                >
-                  <CheckCheck className="w-4 h-4 shrink-0" />
-                  <span>Mark all read</span>
-                </button>
-              )}
-            </div>
-
-            {userNotifications.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-[#087F5B]/12 p-10 text-center">
-                <p className="text-sm font-semibold text-[#17352B]">No notifications yet</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Updates about your service requests, rate offers, and technicians will appear here.
-                </p>
-              </div>
-            ) : (
-              <div className="bg-white rounded-2xl border border-[#087F5B]/10 divide-y divide-slate-100 overflow-hidden shadow-2xs">
-                {userNotifications.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => markNotificationRead(item.id)}
-                    className={`w-full text-left px-5 py-4 transition-colors hover:bg-slate-50 ${
-                      item.read ? 'bg-white' : 'bg-[#EAF6F0]/60'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <p
-                        className={`text-sm ${
-                          item.read ? 'font-medium text-slate-800' : 'font-semibold text-[#17352B]'
-                        }`}
-                      >
-                        {item.title}
-                      </p>
-                      <span
-                        className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                          item.read ? 'text-slate-400' : 'text-[#087F5B]'
-                        }`}
-                      >
-                        {item.read ? 'Read' : 'New'}
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-[13px] text-slate-600 font-normal mt-1 leading-relaxed">
-                      {item.message}
-                    </p>
-                    <p className="text-[11px] text-slate-400 mt-2 tabular-nums">
-                      {formatNotifTime(item.createdAt)}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <CustomerNotificationsScreen
+            embedded
+            notifications={userNotifications}
+            unreadCount={unreadCount}
+            onMarkRead={markNotificationRead}
+            onMarkAllRead={markAllNotificationsRead}
+            onDelete={deleteNotification}
+            onOpenNotification={handleOpenCustomerNotification}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+          />
         )}
 
         {activeTab === 'profile' && (
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#17352B]">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#143321]">
                   Customer Profile
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
@@ -1526,7 +1938,7 @@ export const CustomerDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={logout}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 min-h-[42px]"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/75 bg-white/75 hover:bg-white text-xs font-semibold text-[#143321] min-h-[42px]"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>Sign Out</span>
@@ -1552,13 +1964,13 @@ export const CustomerDashboard: React.FC = () => {
 
             <form
               onSubmit={handleSaveProfile}
-              className="bg-white rounded-2xl border border-[#087F5B]/12 p-6 space-y-4 shadow-2xs"
+              className="fixnow-glass-card rounded-2xl p-6 space-y-4"
             >
               {profileFeedback && (
                 <div
                   className={`p-3 rounded-xl text-xs font-medium ${
                     profileFeedback.ok
-                      ? 'bg-[#EAF6F0] text-[#17352B] border border-[#087F5B]/20'
+                      ? 'bg-[#ECFDF3] text-[#143321] border border-[#16803C]/20'
                       : 'bg-red-50 text-red-800 border border-red-200'
                   }`}
                 >
@@ -1567,7 +1979,7 @@ export const CustomerDashboard: React.FC = () => {
               )}
 
               <div>
-                <label htmlFor="cust-name" className="block text-xs font-semibold text-[#17352B] mb-1.5">
+                <label htmlFor="cust-name" className="block text-xs font-semibold text-[#143321] mb-1.5">
                   Full Name
                 </label>
                 <input
@@ -1575,15 +1987,15 @@ export const CustomerDashboard: React.FC = () => {
                   type="text"
                   value={profileName}
                   onChange={(e) => setProfileName(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]"
+                  className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]"
                 />
               </div>
 
-              <div className="p-4 rounded-2xl bg-[#EAF6F0]/60 border border-[#087F5B]/15 space-y-3">
+              <div className="p-4 rounded-2xl fixnow-mint-glass space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs sm:text-sm font-semibold text-[#17352B] inline-flex items-center gap-1.5">
-                      <MapPin className="w-4 h-4 text-[#087F5B] shrink-0" />
+                    <p className="text-xs sm:text-sm font-semibold text-[#143321] inline-flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4 text-[#16803C] shrink-0" />
                       <span>Auto-Fill Address from Current Location</span>
                     </p>
                     <p className="text-xs text-slate-600 font-normal mt-0.5">
@@ -1594,7 +2006,7 @@ export const CustomerDashboard: React.FC = () => {
                     type="button"
                     disabled={trackingAddress || geo.status === 'locating'}
                     onClick={() => void handleTrackProfileAddress()}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#087F5B] hover:bg-[#066749] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0 text-center"
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0 text-center"
                   >
                     <LocateFixed className="w-4 h-4 shrink-0" />
                     <span>
@@ -1614,7 +2026,7 @@ export const CustomerDashboard: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="cust-phone" className="block text-xs font-semibold text-[#17352B] mb-1.5">
+                  <label htmlFor="cust-phone" className="block text-xs font-semibold text-[#143321] mb-1.5">
                     Mobile Number
                   </label>
                   <input
@@ -1622,11 +2034,11 @@ export const CustomerDashboard: React.FC = () => {
                     type="tel"
                     value={profilePhone}
                     onChange={(e) => setProfilePhone(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]"
+                    className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="cust-area" className="block text-xs font-semibold text-[#17352B] mb-1.5">
+                  <label htmlFor="cust-area" className="block text-xs font-semibold text-[#143321] mb-1.5">
                     City &amp; Area
                   </label>
                   <input
@@ -1636,13 +2048,13 @@ export const CustomerDashboard: React.FC = () => {
                     value={profileArea}
                     onChange={(e) => setProfileArea(e.target.value)}
                     placeholder="Enter your area and city or tap Track Address"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#087F5B]"
+                    className="w-full h-11 px-3.5 rounded-xl fixnow-glass-input text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="cust-address" className="block text-xs font-semibold text-[#17352B] mb-1.5">
+                <label htmlFor="cust-address" className="block text-xs font-semibold text-[#143321] mb-1.5">
                   Home Street Address
                 </label>
                 <input
@@ -1651,15 +2063,15 @@ export const CustomerDashboard: React.FC = () => {
                   value={profileAddress}
                   onChange={(e) => setProfileAddress(e.target.value)}
                   placeholder="Street, block, or house number"
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]"
+                  className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]"
                 />
               </div>
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
-                <span className="text-xs text-slate-500 text-center sm:text-left">{customer.email}</span>
+                <span className="text-xs text-slate-600 text-center sm:text-left">{customer.email}</span>
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
                 >
                   Save Changes
                 </button>
@@ -1674,7 +2086,7 @@ export const CustomerDashboard: React.FC = () => {
       {/* 9. Fixed Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Customer bottom navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] bg-white/95 backdrop-blur-md border-t border-[#087F5B]/10 grid grid-cols-4 items-center px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] fixnow-glass-bar border-t grid grid-cols-4 items-center px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
         {(
           [
@@ -1685,20 +2097,27 @@ export const CustomerDashboard: React.FC = () => {
           ] as { id: CustomerTab; label: string; icon: React.ComponentType<{ className?: string }> }[]
         ).map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active =
+            activeTab === item.id ||
+            (item.id === 'requests' &&
+              (activeTab === 'technician_quotations' ||
+                activeTab === 'quotation_details' ||
+                activeTab === 'offer_acceptance' ||
+                activeTab === 'booking_confirmation' ||
+                activeTab === 'track_technician'));
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
               className={`relative flex flex-col items-center justify-center text-center min-h-[48px] px-0.5 rounded-xl transition-colors ${
-                active ? 'text-[#087F5B]' : 'text-slate-500 hover:text-[#17352B]'
+                active ? 'text-[#16803C]' : 'text-slate-500 hover:text-[#143321]'
               }`}
             >
               <span className="relative inline-flex">
                 <Icon className={`w-5 h-5 shrink-0 ${active ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
                 {item.id === 'notifications' && unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#087F5B] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute -top-1 -right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#16803C] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                     {unreadCount}
                   </span>
                 )}
@@ -1725,7 +2144,7 @@ export const CustomerDashboard: React.FC = () => {
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-semibold text-[#17352B]">
+                <h2 className="font-display text-lg font-semibold text-[#143321]">
                   Service Location
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1746,7 +2165,7 @@ export const CustomerDashboard: React.FC = () => {
               <div
                 className={`p-3 rounded-xl text-xs font-medium ${
                   locationFeedback.ok
-                    ? 'bg-[#EAF6F0] text-[#17352B] border border-[#087F5B]/20'
+                    ? 'bg-[#ECFDF3] text-[#143321] border border-[#16803C]/20'
                     : 'bg-red-50 text-red-800 border border-red-200'
                 }`}
               >
@@ -1764,7 +2183,7 @@ export const CustomerDashboard: React.FC = () => {
               type="button"
               disabled={locationDetecting || geo.status === 'locating'}
               onClick={() => void handleUseCurrentGpsForLocation()}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#EAF6F0] hover:bg-[#D7EFE3] border border-[#087F5B]/20 text-[#087F5B] text-xs font-semibold inline-flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#ECFDF3] hover:bg-[#D7EFE3] border border-[#16803C]/20 text-[#16803C] text-xs font-semibold inline-flex items-center justify-center gap-2"
             >
               <LocateFixed className="w-4 h-4 shrink-0" />
               <span>
@@ -1775,7 +2194,7 @@ export const CustomerDashboard: React.FC = () => {
             </button>
 
             <div>
-              <label htmlFor="loc-area" className="block text-xs font-semibold text-[#17352B] mb-1.5">
+              <label htmlFor="loc-area" className="block text-xs font-semibold text-[#143321] mb-1.5">
                 City &amp; Area
               </label>
               <input
@@ -1785,12 +2204,12 @@ export const CustomerDashboard: React.FC = () => {
                 value={locationAreaInput}
                 onChange={(e) => setLocationAreaInput(e.target.value)}
                 placeholder="e.g., DHA Phase 5, Lahore"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]"
               />
             </div>
 
             <div>
-              <label htmlFor="loc-address" className="block text-xs font-semibold text-[#17352B] mb-1.5">
+              <label htmlFor="loc-address" className="block text-xs font-semibold text-[#143321] mb-1.5">
                 Street / House Address (Optional)
               </label>
               <input
@@ -1799,7 +2218,7 @@ export const CustomerDashboard: React.FC = () => {
                 value={locationAddressInput}
                 onChange={(e) => setLocationAddressInput(e.target.value)}
                 placeholder="House, street, or sector"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]"
               />
             </div>
 
@@ -1807,13 +2226,13 @@ export const CustomerDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLocationModalOpen(false)}
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border-[1.5px] border-[#16803C] bg-white text-xs font-semibold text-[#0D3B20] hover:bg-[#DCFCE7]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs font-semibold"
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold"
               >
                 Save Location
               </button>
@@ -1839,13 +2258,13 @@ export const CustomerDashboard: React.FC = () => {
                   size="lg"
                 />
                 <div className="min-w-0">
-                  <h2 className="font-display text-xl font-semibold text-[#17352B]">
+                  <h2 className="font-display text-xl font-semibold text-[#143321]">
                     {selectedTechnician.fullName}
                   </h2>
                   <p className="text-xs sm:text-[13px] text-slate-500 font-normal mt-0.5">
                     {selectedTechnician.area} · {selectedTechnician.experienceYears} yrs experience
                   </p>
-                  <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F5B] mt-1">
+                  <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16803C] mt-1">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     CNIC Verified Specialist
                   </p>
@@ -1861,16 +2280,16 @@ export const CustomerDashboard: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 p-4 rounded-2xl bg-[#EAF6F0]/60 border border-[#087F5B]/15 text-center">
+            <div className="grid grid-cols-3 gap-3 p-4 rounded-2xl bg-[#ECFDF3]/60 border border-[#16803C]/15 text-center">
               <div>
                 <p className="text-xs text-slate-500">Experience</p>
-                <p className="font-display text-base font-bold text-[#17352B] tabular-nums mt-0.5">
+                <p className="font-display text-base font-bold text-[#143321] tabular-nums mt-0.5">
                   {selectedTechnician.experienceYears} yrs
                 </p>
               </div>
               <div>
                 <p className="text-xs text-slate-500">Rating</p>
-                <p className="font-display text-base font-bold text-[#17352B] tabular-nums mt-0.5 inline-flex items-center gap-1">
+                <p className="font-display text-base font-bold text-[#143321] tabular-nums mt-0.5 inline-flex items-center gap-1">
                   <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
                   {selectedTechnician.reviewCount > 0
                     ? `${selectedTechnician.rating.toFixed(1)} (${selectedTechnician.reviewCount})`
@@ -1879,14 +2298,14 @@ export const CustomerDashboard: React.FC = () => {
               </div>
               <div>
                 <p className="text-xs text-slate-500">Completed</p>
-                <p className="font-display text-base font-bold text-[#17352B] tabular-nums mt-0.5">
+                <p className="font-display text-base font-bold text-[#143321] tabular-nums mt-0.5">
                   {selectedTechnician.completedJobsCount}
                 </p>
               </div>
             </div>
 
             <div>
-              <h3 className="font-display text-xs sm:text-sm font-semibold text-[#17352B] mb-1.5">
+              <h3 className="font-display text-xs sm:text-sm font-semibold text-[#143321] mb-1.5">
                 About Technician
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 font-normal leading-relaxed">
@@ -1895,7 +2314,7 @@ export const CustomerDashboard: React.FC = () => {
             </div>
 
             <div>
-              <h3 className="font-display text-xs sm:text-sm font-semibold text-[#17352B] mb-1.5">
+              <h3 className="font-display text-xs sm:text-sm font-semibold text-[#143321] mb-1.5">
                 Specialties
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 font-normal">
@@ -1905,7 +2324,7 @@ export const CustomerDashboard: React.FC = () => {
 
             <div className="pt-3 border-t border-slate-100 space-y-2">
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-sm font-semibold text-[#17352B]">
+                <h3 className="font-display text-sm font-semibold text-[#143321]">
                   Customer Reviews ({selectedTechnicianReviews.length})
                 </h3>
                 {selectedTechnician.reviewCount > 0 && (
@@ -1929,7 +2348,7 @@ export const CustomerDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() => setSelectedTechnician(null)}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
             >
               Done
             </button>

@@ -1,6 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { HOME_SERVICE_CATEGORIES } from '../data/servicesCatalog';
 import { matchTechniciansViaCppEngine } from '../services/dsaClient';
+import { subscribeUserNotifications } from '../services/firebaseRealtime';
+import {
+  detectPushEnvironment,
+  getSavedDevicePushRecord,
+  PushEnvironmentInfo,
+  requestAndRegisterPushDevice,
+  unregisterPushDevice,
+} from '../services/pushNotifications';
 import {
   CreateServiceRequestInput,
   FixNowDatabaseState,
@@ -22,6 +30,7 @@ import {
   CustomerAddress,
   GeoLocation,
   JobAssignment,
+  PushDeviceTokenRecord,
   ServiceRequest,
   ServiceReview,
   Technician,
@@ -120,12 +129,24 @@ interface AuthContextValue {
   };
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
+  deleteNotification: (id: string) => void;
+  emitApproachingAlert: (requestId: string, distanceMeters: number) => void;
+  checkAppointmentReminders: () => void;
+  reportBookingProblem: (requestId: string, reason: string) => { ok?: boolean; error?: string };
+  pushEnv: PushEnvironmentInfo;
+  pushTokenRecord: PushDeviceTokenRecord | null;
+  pushPermissionBusy: boolean;
+  enablePushNotifications: () => Promise<{ ok: boolean; error?: string }>;
+  disablePushNotifications: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [dbState, setDbState] = useState<FixNowDatabaseState>(() => storageRepository.getSnapshot());
+  const [pushEnv, setPushEnv] = useState<PushEnvironmentInfo>(() => detectPushEnvironment());
+  const [pushTokenRecord, setPushTokenRecord] = useState<PushDeviceTokenRecord | null>(null);
+  const [pushPermissionBusy, setPushPermissionBusy] = useState(false);
 
   const refreshState = useCallback(() => {
     setDbState(storageRepository.getSnapshot());
@@ -167,11 +188,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const hasAdminAccount = dbState.users.some((u) => u.role === 'admin');
 
+  // Strict role- and user-isolated notification filtering
   const userNotifications = currentUser
-    ? dbState.notifications.filter((n) => n.userId === currentUser.id)
+    ? dbState.notifications.filter(
+        (n) =>
+          n.userId === currentUser.id &&
+          (!n.targetRole || n.targetRole === currentUser.role)
+      )
     : [];
 
   const unreadCount = userNotifications.filter((n) => !n.read).length;
+
+  // Real-time RTDB / server notification subscription + push token hydration + technician reminders
+  useEffect(() => {
+    if (!currentUser) {
+      setPushTokenRecord(null);
+      setPushEnv(detectPushEnvironment());
+      return;
+    }
+
+    setPushEnv(detectPushEnvironment());
+    setPushTokenRecord(getSavedDevicePushRecord(currentUser.id));
+
+    if (currentUser.role === 'technician') {
+      const reminders = storageRepository.checkAndEmitAppointmentReminders(currentUser.id);
+      if (reminders.length > 0) {
+        refreshState();
+      }
+    }
+
+    const unsubscribe = subscribeUserNotifications({
+      userId: currentUser.id,
+      onUpdate: (items) => {
+        const merged = storageRepository.mergeExternalNotifications(currentUser.id, items);
+        if (merged) {
+          refreshState();
+        }
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [currentUser?.id, currentUser?.role, refreshState]);
 
   const login = useCallback(
     (email: string, password: string, expectedRole?: UserRole) => {
@@ -508,10 +567,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const markNotificationRead = useCallback(
     (id: string) => {
-      storageRepository.markNotificationRead(id);
+      storageRepository.markNotificationRead(id, currentUser?.id);
       refreshState();
     },
-    [refreshState]
+    [currentUser?.id, refreshState]
   );
 
   const markAllNotificationsRead = useCallback(() => {
@@ -519,6 +578,74 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storageRepository.markAllNotificationsRead(currentUser.id);
     refreshState();
   }, [currentUser, refreshState]);
+
+  const deleteNotification = useCallback(
+    (id: string) => {
+      if (!currentUser) return;
+      storageRepository.deleteNotification(id, currentUser.id);
+      refreshState();
+    },
+    [currentUser, refreshState]
+  );
+
+  const emitApproachingAlert = useCallback(
+    (requestId: string, distanceMeters: number) => {
+      const emitted = storageRepository.emitTechnicianApproachingNotification(
+        requestId,
+        distanceMeters
+      );
+      if (emitted) refreshState();
+    },
+    [refreshState]
+  );
+
+  const checkAppointmentReminders = useCallback(() => {
+    if (!currentUser || currentUser.role !== 'technician') return;
+    const emitted = storageRepository.checkAndEmitAppointmentReminders(currentUser.id);
+    if (emitted.length > 0) refreshState();
+  }, [currentUser, refreshState]);
+
+  const reportBookingProblem = useCallback(
+    (requestId: string, reason: string) => {
+      if (!currentUser) return { error: 'No active session.' };
+      const res = storageRepository.reportBookingProblem(requestId, currentUser.id, reason);
+      if (res.ok) refreshState();
+      return res;
+    },
+    [currentUser, refreshState]
+  );
+
+  const enablePushNotifications = useCallback(async () => {
+    if (!currentUser) {
+      return { ok: false, error: 'Please sign in first.' };
+    }
+    setPushPermissionBusy(true);
+    try {
+      const result = await requestAndRegisterPushDevice({
+        userId: currentUser.id,
+        role: currentUser.role,
+      });
+      setPushEnv(detectPushEnvironment());
+      if (result.record) {
+        setPushTokenRecord(result.record);
+      }
+      return { ok: result.ok, error: result.error };
+    } finally {
+      setPushPermissionBusy(false);
+    }
+  }, [currentUser]);
+
+  const disablePushNotifications = useCallback(async () => {
+    if (!currentUser) return;
+    setPushPermissionBusy(true);
+    try {
+      await unregisterPushDevice(currentUser.id);
+      setPushTokenRecord(null);
+      setPushEnv(detectPushEnvironment());
+    } finally {
+      setPushPermissionBusy(false);
+    }
+  }, [currentUser]);
 
   return (
     <AuthContext.Provider
@@ -554,6 +681,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         undoLastAdminAction,
         markNotificationRead,
         markAllNotificationsRead,
+        deleteNotification,
+        emitApproachingAlert,
+        checkAppointmentReminders,
+        reportBookingProblem,
+        pushEnv,
+        pushTokenRecord,
+        pushPermissionBusy,
+        enablePushNotifications,
+        disablePushNotifications,
       }}
     >
       {children}

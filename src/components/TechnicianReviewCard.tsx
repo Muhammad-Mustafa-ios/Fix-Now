@@ -146,7 +146,7 @@ export const TechnicianReviewCard: React.FC<TechnicianReviewCardProps> = ({
 
   if (existingReview) {
     return (
-      <section className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 space-y-3">
+      <section className="rounded-2xl fixnow-mint-glass p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -191,7 +191,7 @@ export const TechnicianReviewCard: React.FC<TechnicianReviewCardProps> = ({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+      className="rounded-2xl fixnow-glass-card p-5 space-y-4"
     >
       <div className="flex items-center gap-3">
         <UserAvatar name={technicianName} imageUrl={technicianPicture} size="md" />
@@ -272,8 +272,8 @@ export const TechnicianReviewCard: React.FC<TechnicianReviewCardProps> = ({
                 onClick={() => toggleTag(tag)}
                 className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors min-h-[40px] inline-flex items-center justify-center text-center ${
                   active
-                    ? 'bg-[#0B1B36] border-[#0B1B36] text-white'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'bg-[#16803C] border-[#16803C] text-white'
+                    : 'bg-white/75 border-white/70 text-[#143321] hover:bg-[#DCFCE7]'
                 }`}
               >
                 {tag}
@@ -297,13 +297,13 @@ export const TechnicianReviewCard: React.FC<TechnicianReviewCardProps> = ({
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder={`How was ${technicianName}'s repair quality, punctuality, and pricing?`}
-          className="w-full p-3.5 rounded-xl border border-slate-300 text-sm sm:text-[15px] font-normal leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          className="w-full p-3.5 rounded-xl fixnow-glass-input text-sm sm:text-[15px] font-normal leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
       </div>
 
       <button
         type="submit"
-        className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center justify-center text-center transition-colors"
+        className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
       >
         Submit Rating & Review
       </button>

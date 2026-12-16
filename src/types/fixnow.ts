@@ -28,6 +28,8 @@ export interface GeoLocation {
   lat: number;
   lng: number;
   accuracyMeters?: number;
+  speedKmh?: number;
+  headingDeg?: number;
   updatedAt: string;
   source: 'gps' | 'map_pin';
   label?: string;
@@ -236,13 +238,87 @@ export interface ServiceReview {
   createdAt: string;
 }
 
+export type NotificationCategory =
+  | 'booking'
+  | 'quotation'
+  | 'tracking'
+  | 'payment'
+  | 'registration'
+  | 'report'
+  | 'reminder'
+  | 'system';
+
+export type NotificationEventType =
+  | 'booking_submitted'
+  | 'technician_accepted'
+  | 'quotation_received'
+  | 'technician_counter_offer'
+  | 'booking_confirmed'
+  | 'technician_travelling'
+  | 'technician_approaching'
+  | 'technician_arrived'
+  | 'service_started'
+  | 'service_completed'
+  | 'booking_cancelled'
+  | 'payment_charges_updated'
+  | 'nearby_service_request'
+  | 'new_booking_assignment'
+  | 'customer_accepted_quotation'
+  | 'customer_counter_offer'
+  | 'customer_cancelled_booking'
+  | 'appointment_reminder'
+  | 'booking_status_changed'
+  | 'verification_status_updated'
+  | 'review_received'
+  | 'admin_new_booking'
+  | 'admin_new_technician'
+  | 'admin_booking_cancelled'
+  | 'admin_reported_problem'
+  | 'admin_system_event';
+
+export type NotificationActionRoute =
+  | 'booking_details'
+  | 'track_technician'
+  | 'technician_quotations'
+  | 'offer_acceptance'
+  | 'booking_confirmation'
+  | 'tech_offers'
+  | 'tech_active_job'
+  | 'tech_navigate'
+  | 'tech_profile'
+  | 'admin_requests'
+  | 'admin_technicians'
+  | 'admin_actions';
+
 export interface AppNotification {
   id: string;
   userId: string;
+  targetRole?: UserRole;
   title: string;
   message: string;
   type: 'info' | 'success' | 'warning';
+  category?: NotificationCategory;
+  eventType?: NotificationEventType;
+  requestId?: string;
+  assignmentId?: string;
+  actionRoute?: NotificationActionRoute;
+  dedupeKey?: string;
   read: boolean;
+  createdAt: string;
+}
+
+export type PushPlatform = 'web' | 'android_fcm';
+export type PushPermissionStatus = 'default' | 'granted' | 'denied' | 'unsupported';
+
+export interface PushDeviceTokenRecord {
+  id: string;
+  userId: string;
+  role: UserRole;
+  platform: PushPlatform;
+  token: string;
+  deviceLabel: string;
+  enabled: boolean;
+  updatedAt: string;
   createdAt: string;
 }
 
@@ -274,6 +350,45 @@ export interface AdminActionRecord {
   createdAt: string;
 }
 
+export type TrackingStatus =
+  | 'idle'
+  | 'travelling'
+  | 'arrived'
+  | 'in_progress'
+  | 'paused'
+  | 'completed'
+  | 'cancelled';
+
+export interface LiveLocationNode {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  speed: number | null;
+  heading: number | null;
+  updatedAt: number;
+  userId?: string;
+  role?: 'customer' | 'technician';
+  sharingActive?: boolean;
+}
+
+export interface LiveLocationsBookingRecord {
+  customer?: LiveLocationNode;
+  technician?: LiveLocationNode;
+}
+
+export interface RouteSessionRecord {
+  distanceRemaining: number;
+  estimatedArrival: string;
+  estimatedMinutes: number;
+  routeUpdatedAt: number;
+  trackingStatus: TrackingStatus;
+  routeVersion: number;
+  algorithm?: 'astar' | 'dijkstra';
+  polylineCoords?: Array<{ lat: number; lng: number }>;
+  graphStatus?: 'ready' | 'awaiting_osm_import' | 'no_valid_route';
+  note?: string;
+}
+
 export type OnboardingScreen = 'splash' | 'welcome' | 'role_select' | 'login' | 'register';
 
 export type CustomerTab =
@@ -284,8 +399,18 @@ export type CustomerTab =
   | 'booking_submitted'
   | 'technician_quotations'
   | 'quotation_details'
+  | 'offer_acceptance'
+  | 'booking_confirmation'
+  | 'track_technician'
   | 'requests'
   | 'notifications'
   | 'profile';
-export type TechnicianTab = 'dashboard' | 'offers' | 'active' | 'profile';
-export type AdminTab = 'overview' | 'technicians' | 'requests' | 'actions';
+export type TechnicianTab =
+  | 'dashboard'
+  | 'offers'
+  | 'active'
+  | 'navigate'
+  | 'notifications'
+  | 'profile';
+export type AdminTab = 'overview' | 'technicians' | 'requests' | 'notifications' | 'actions';
+

@@ -281,7 +281,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
   return (
     <>
       {/* 1. Header */}
-      <header className="sticky top-0 z-30 bg-[#F8F7F2]/95 backdrop-blur-md border-b border-[#087F5B]/10">
+      <header className="sticky top-0 z-30 fixnow-glass-bar border-b">
         <div className="max-w-4xl mx-auto px-4 sm:px-6">
           <div className="h-14 sm:h-16 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -289,12 +289,12 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                 type="button"
                 onClick={onBack}
                 aria-label="Go back"
-                className="w-10 h-10 rounded-xl bg-white hover:bg-[#EAF6F0]/70 border border-[#087F5B]/15 text-[#17352B] flex items-center justify-center transition-colors shrink-0"
+                className="w-10 h-10 rounded-xl bg-white/70 hover:bg-[#DCFCE7]/75 border border-white/75 text-[#143321] flex items-center justify-center transition-colors shrink-0"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
               <div className="min-w-0">
-                <h1 className="font-display text-base sm:text-xl font-bold text-[#17352B] leading-tight truncate">
+                <h1 className="font-display text-base sm:text-xl font-bold text-[#143321] leading-tight truncate">
                   Technician Quotations
                 </h1>
                 <p className="text-[11px] sm:text-xs text-slate-500 leading-tight truncate">
@@ -327,8 +327,8 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                     onClick={() => onNavigateTab(navItem.id)}
                     className={`py-2 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                       active
-                        ? 'border-[#087F5B] text-[#087F5B] font-semibold'
-                        : 'border-transparent text-slate-600 hover:text-[#17352B]'
+                        ? 'border-[#16803C] text-[#16803C] font-semibold'
+                        : 'border-transparent text-slate-600 hover:text-[#143321]'
                     }`}
                   >
                     {navItem.label}
@@ -338,7 +338,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
             </nav>
 
             {bookingRecord && (
-              <span className="text-[11px] sm:text-xs font-semibold text-[#087F5B] whitespace-nowrap shrink-0 tabular-nums">
+              <span className="text-[11px] sm:text-xs font-semibold text-[#16803C] whitespace-nowrap shrink-0 tabular-nums">
                 {bookingRecord.status === 'searching' || bookingRecord.status === 'submitted'
                   ? rawQuotations.length > 0
                     ? `${rawQuotations.length} Offer${rawQuotations.length === 1 ? '' : 's'}`
@@ -352,11 +352,11 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
             <div className="pb-3 pt-0.5 flex items-center gap-3">
               <div
                 aria-label="Booking progress"
-                className="flex-1 h-1.5 rounded-full bg-[#087F5B]/15 overflow-hidden"
+                className="flex-1 h-1.5 rounded-full bg-[#16803C]/15 overflow-hidden"
               >
                 <div
                   style={{ transform: `scaleX(${progressRatio})` }}
-                  className="h-full w-full bg-[#087F5B] rounded-full origin-left transition-transform duration-300"
+                  className="h-full w-full bg-[#16803C] rounded-full origin-left transition-transform duration-300"
                 />
               </div>
               <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
@@ -375,13 +375,13 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
           /* Booking Not Found / Unauthorized Recovery State */
           <section
             role="alert"
-            className="bg-white rounded-3xl border border-red-200 p-6 sm:p-8 shadow-2xs text-center space-y-5 mt-4 max-w-xl mx-auto"
+            className="fixnow-glass-card rounded-3xl border-red-200 p-6 sm:p-8 text-center space-y-5 mt-4 max-w-xl mx-auto"
           >
             <div className="w-14 h-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mx-auto">
               <AlertCircle className="w-7 h-7" />
             </div>
             <div className="space-y-2">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#17352B]">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#143321]">
                 Booking Not Found
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
@@ -392,14 +392,14 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
               <button
                 type="button"
                 onClick={onViewBookings}
-                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full bg-[#087F5B] hover:bg-[#066749] text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
               >
                 View My Bookings
               </button>
               <button
                 type="button"
                 onClick={onGoHome}
-                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full border border-[#087F5B]/20 bg-white hover:bg-[#EAF6F0]/60 text-[#17352B] text-sm font-semibold inline-flex items-center justify-center transition-colors"
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-[#0D3B20] text-sm font-semibold inline-flex items-center justify-center transition-colors"
               >
                 Return Home
               </button>
@@ -410,10 +410,10 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
             {/* 2. Selected Service Summary Card */}
             <section
               aria-label="Selected Service Summary"
-              className="rounded-2xl bg-white border border-[#087F5B]/12 p-3.5 sm:p-4 shadow-2xs"
+              className="rounded-2xl fixnow-glass-card p-3.5 sm:p-4"
             >
               <div className="flex items-center gap-3 sm:gap-4">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-[#EAF6F0] border border-[#087F5B]/10 flex items-center justify-center shrink-0">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-[#ECFDF3] border border-[#16803C]/10 flex items-center justify-center shrink-0">
                   {serviceImgFailed ? (
                     <CategoryIllustration
                       categoryId={bookingRecord.categoryId}
@@ -432,10 +432,10 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <h2 className="font-display text-sm sm:text-base font-bold text-[#17352B] leading-tight">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-[#143321] leading-tight">
                       {CATEGORY_DISPLAY_NAMES[bookingRecord.categoryId]}
                     </h2>
-                    <span className="font-mono text-[11px] sm:text-xs font-semibold text-[#087F5B] tabular-nums">
+                    <span className="font-mono text-[11px] sm:text-xs font-semibold text-[#16803C] tabular-nums">
                       #{bookingRecord.id}
                     </span>
                   </div>
@@ -445,8 +445,8 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                   </p>
 
                   <p className="text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#087F5B] shrink-0" />
-                    <span className="font-medium text-[#087F5B]">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#16803C] shrink-0" />
+                    <span className="font-medium text-[#16803C]">
                       {getDisplayRequestStatus(bookingRecord)}
                     </span>
                   </p>
@@ -456,9 +456,9 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
 
             {/* Already assigned / past searching state banner */}
             {bookingRecord.assignedTechnicianId && bookingRecord.status !== 'searching' && (
-              <section className="rounded-2xl bg-[#EAF6F0] border border-[#087F5B]/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <section className="rounded-2xl fixnow-mint-glass p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <p className="text-sm font-bold text-[#17352B]">
+                  <p className="text-sm font-bold text-[#143321]">
                     {getDisplayRequestStatus(bookingRecord)}
                   </p>
                   <p className="text-xs text-slate-600">
@@ -468,7 +468,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                 <button
                   type="button"
                   onClick={() => onOpenLiveTracker(bookingRecord.id)}
-                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                 >
                   <span>Open Live Tracker</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -480,11 +480,11 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
             <section aria-label="Available Technicians" className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-[#EAF6F0] text-[#087F5B] flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="w-9 h-9 rounded-xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center shrink-0 mt-0.5">
                     <Users className="w-4 h-4 sm:w-5 sm:h-5" />
                   </span>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base sm:text-lg font-bold text-[#17352B] leading-snug">
+                    <h2 className="font-display text-base sm:text-lg font-bold text-[#143321] leading-snug">
                       Available Technicians
                     </h2>
                     <p className="text-xs sm:text-[13px] text-slate-600 leading-snug">
@@ -497,7 +497,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                   type="button"
                   onClick={handleRefresh}
                   aria-label="Refresh quotations"
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white hover:bg-[#EAF6F0]/60 border border-[#087F5B]/15 text-xs font-semibold text-[#087F5B] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/70 hover:bg-[#DCFCE7]/75 border border-white/75 text-xs font-semibold text-[#16803C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>Refresh</span>
@@ -520,8 +520,8 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                         onClick={() => setSortBy(opt.key)}
                         className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                           isActive
-                            ? 'bg-[#087F5B] text-white shadow-2xs'
-                            : 'bg-white border border-[#087F5B]/15 text-[#17352B] hover:bg-[#EAF6F0]/60'
+                            ? 'bg-[#16803C] text-white shadow-2xs'
+                            : 'fixnow-glass-card text-[#143321] hover:bg-[#DCFCE7]/75'
                         }`}
                       >
                         {opt.label}
@@ -533,13 +533,13 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
 
               {/* 7. Empty & Waiting State OR 4. Technician Quotation Cards */}
               {sortedQuotations.length === 0 ? (
-                <div className="bg-white rounded-3xl border border-[#087F5B]/12 p-6 sm:p-8 text-center space-y-4 shadow-2xs">
-                  <div className="w-12 h-12 rounded-2xl bg-[#EAF6F0] text-[#087F5B] flex items-center justify-center mx-auto">
+                <div className="fixnow-glass-card rounded-3xl p-6 sm:p-8 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-2xl fixnow-mint-glass text-[#16803C] flex items-center justify-center mx-auto">
                     <Loader2 className="w-6 h-6 animate-spin" />
                   </div>
 
                   <div className="space-y-1.5 max-w-md mx-auto">
-                    <h3 className="font-display text-base sm:text-lg font-bold text-[#17352B]">
+                    <h3 className="font-display text-base sm:text-lg font-bold text-[#143321]">
                       Waiting for Technician Offers
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
@@ -547,7 +547,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                     </p>
                   </div>
 
-                  <p className="text-xs font-semibold text-[#087F5B]">
+                  <p className="text-xs font-semibold text-[#16803C]">
                     Status: {getDisplayRequestStatus(bookingRecord)}
                   </p>
 
@@ -555,7 +555,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                     <button
                       type="button"
                       onClick={handleRefresh}
-                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#087F5B] hover:bg-[#066749] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                     >
                       <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
                       <span>{refreshing ? 'Checking for Offers...' : 'Refresh Offers'}</span>
@@ -581,22 +581,22 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                     return (
                       <article
                         key={assignment.id}
-                        className={`relative bg-white rounded-2xl border transition-all shadow-2xs ${
+                        className={`relative fixnow-glass-card rounded-2xl transition-all ${
                           isSelectedForReview
-                            ? 'border-[#087F5B] ring-2 ring-[#087F5B]/20'
+                            ? 'border-[#16803C] ring-2 ring-[#16803C]/20'
                             : isLowest
-                              ? 'border-[#087F5B]/45'
-                              : 'border-[#087F5B]/12'
+                              ? 'border-[#16803C]/45'
+                              : ''
                         }`}
                       >
                         {isLowest && (
                           <div className="px-4 pt-3 pb-0 flex items-center justify-between">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#087F5B]">
-                              <Star className="w-3 h-3 fill-[#087F5B] text-[#087F5B]" />
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#16803C]">
+                              <Star className="w-3 h-3 fill-[#16803C] text-[#16803C]" />
                               <span>Lowest Quote</span>
                             </span>
                             {isSelectedForReview && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F5B]">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16803C]">
                                 <Check className="w-3.5 h-3.5" />
                                 <span>Selected for Review</span>
                               </span>
@@ -606,7 +606,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
 
                         {!isLowest && isSelectedForReview && (
                           <div className="px-4 pt-3 pb-0 flex justify-end">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F5B]">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16803C]">
                               <Check className="w-3.5 h-3.5" />
                               <span>Selected for Review</span>
                             </span>
@@ -626,7 +626,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                                 {isVerified && (
                                   <span
                                     title="Verified Technician"
-                                    className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#10A878] border-2 border-white text-white flex items-center justify-center"
+                                    className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#22B14C] border-2 border-white text-white flex items-center justify-center"
                                   >
                                     <Check className="w-3 h-3 stroke-[3]" />
                                   </span>
@@ -635,11 +635,11 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
 
                               <div className="min-w-0 flex-1 space-y-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <h3 className="font-display text-sm sm:text-base font-bold text-[#17352B] leading-snug truncate">
+                                  <h3 className="font-display text-sm sm:text-base font-bold text-[#143321] leading-snug truncate">
                                     {displayName}
                                   </h3>
                                   {isVerified && (
-                                    <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#087F5B] shrink-0">
+                                    <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#16803C] shrink-0">
                                       <ShieldCheck className="w-3.5 h-3.5" />
                                       <span>Verified</span>
                                     </span>
@@ -650,7 +650,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
 
                                 <p className="text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                                   {tech && tech.reviewCount > 0 ? (
-                                    <span className="inline-flex items-center gap-1 font-medium text-[#17352B]">
+                                    <span className="inline-flex items-center gap-1 font-medium text-[#143321]">
                                       <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
                                       <span>{tech.rating.toFixed(1)}</span>
                                       <span className="text-slate-500 font-normal">
@@ -676,9 +676,9 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                             </div>
 
                             {/* B. Quotation Amount & Metadata */}
-                            <div className="pt-3 sm:pt-0 sm:pl-5 border-t sm:border-t-0 sm:border-l border-[#087F5B]/10 flex flex-row sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                            <div className="pt-3 sm:pt-0 sm:pl-5 border-t sm:border-t-0 sm:border-l border-[#16803C]/10 flex flex-row sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
                               <div className="space-y-0.5 sm:text-right">
-                                <p className="font-display text-lg sm:text-xl font-bold text-[#17352B] tabular-nums">
+                                <p className="font-display text-lg sm:text-xl font-bold text-[#143321] tabular-nums">
                                   {formatPKRBadge(quotedAmount)}
                                 </p>
                                 {typeof travelMinutes === 'number' && typeof distanceKm === 'number' && (
@@ -689,7 +689,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                               </div>
 
                               <p className="text-[11px] text-slate-500 sm:text-right tabular-nums inline-flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-[#087F5B] shrink-0" />
+                                <Clock className="w-3 h-3 text-[#16803C] shrink-0" />
                                 <span>{formatQuoteDateTime(submittedAt)}</span>
                               </p>
                             </div>
@@ -715,8 +715,8 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                                   }
                                   className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors flex-1 sm:flex-initial ${
                                     isSelectedForReview
-                                      ? 'bg-[#EAF6F0] border border-[#087F5B] text-[#087F5B]'
-                                      : 'bg-white border border-[#087F5B]/25 hover:bg-[#EAF6F0]/60 text-[#17352B]'
+                                      ? 'bg-[#ECFDF3] border border-[#16803C] text-[#16803C]'
+                                      : 'bg-white border border-[#16803C]/25 hover:bg-[#ECFDF3]/60 text-[#143321]'
                                   }`}
                                 >
                                   {isSelectedForReview && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -735,7 +735,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                                   quotationId: assignment.id,
                                 })
                               }
-                              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#087F5B] hover:bg-[#066749] text-white text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors flex-1 sm:flex-initial"
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors flex-1 sm:flex-initial"
                             >
                               <span>View Details</span>
                               <ArrowRight className="w-3.5 h-3.5 shrink-0" />
@@ -750,12 +750,12 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
 
               {/* Declined / Withdrawn Offer Status Updates (only if real updates exist) */}
               {declinedOrWithdrawnOffers.length > 0 && (
-                <div className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-2">
+                <div className="rounded-2xl fixnow-glass-card p-4 space-y-2">
                   <p className="text-xs font-semibold text-slate-700">Offer Updates</p>
                   <div className="space-y-1.5">
                     {declinedOrWithdrawnOffers.map((declined) => (
                       <p key={declined.id} className="text-xs text-slate-600">
-                        <span className="font-semibold text-[#17352B]">
+                        <span className="font-semibold text-[#143321]">
                           {declined.technicianName}
                         </span>{' '}
                         declined this request
@@ -769,9 +769,9 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
               {/* Verification Assurance + Selected Offer Review CTA */}
               {sortedQuotations.length > 0 && (
                 <div className="space-y-3 pt-1">
-                  <div className="rounded-2xl bg-[#EAF6F0] border border-[#087F5B]/12 px-4 py-3 flex items-center justify-center gap-2 text-center">
-                    <ShieldCheck className="w-4 h-4 text-[#087F5B] shrink-0" />
-                    <span className="text-xs sm:text-[13px] font-medium text-[#17352B]">
+                  <div className="rounded-2xl fixnow-mint-glass px-4 py-3 flex items-center justify-center gap-2 text-center">
+                    <ShieldCheck className="w-4 h-4 text-[#16803C] shrink-0" />
+                    <span className="text-xs sm:text-[13px] font-medium text-[#143321]">
                       All technicians are verified and trusted professionals
                     </span>
                   </div>
@@ -788,7 +788,7 @@ export const TechnicianQuotationsScreen: React.FC<TechnicianQuotationsScreenProp
                             quotationId: selectedQuotation.assignment.id,
                           })
                         }
-                        className="w-full min-h-[52px] px-6 py-3.5 rounded-full bg-[#087F5B] hover:bg-[#066749] active:scale-[0.995] text-white text-sm sm:text-[15px] font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all"
+                        className="w-full min-h-[52px] px-6 py-3.5 rounded-full bg-[#16803C] hover:bg-[#11662F] active:scale-[0.995] text-white text-sm sm:text-[15px] font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all"
                       >
                         <span>
                           Review {selectedQuotation.tech?.fullName || selectedQuotation.assignment.technicianName}&apos;s Offer
