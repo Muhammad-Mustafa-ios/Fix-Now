@@ -49,6 +49,50 @@ export interface ReverseGeocodeResult {
   error?: string;
 }
 
+async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<ReverseGeocodeResult> {
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+    lat
+  )}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+  const nomRes = await fetch(url, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!nomRes.ok) {
+    return { error: 'Unable to resolve street address from your GPS coordinates.' };
+  }
+  const nomData = (await nomRes.json()) as {
+    display_name?: string;
+    address?: Record<string, string | undefined>;
+  };
+  const addr = nomData.address ?? {};
+  const locality =
+    addr.suburb ||
+    addr.neighbourhood ||
+    addr.quarter ||
+    addr.residential ||
+    addr.town ||
+    addr.city_district ||
+    '';
+  const city = addr.city || addr.state_district || addr.county || addr.state || '';
+  const area = [locality, city].filter(Boolean).join(', ') || city || locality;
+  const street = [addr.house_number, addr.road].filter(Boolean).join(' ').trim();
+  const addressLine =
+    street ||
+    (nomData.display_name
+      ? nomData.display_name
+          .split(',')
+          .slice(0, 3)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(', ')
+      : '');
+  return {
+    area: area || undefined,
+    addressLine: addressLine || undefined,
+    formattedAddress: nomData.display_name,
+    source: 'openstreetmap_nominatim',
+  };
+}
+
 export async function reverseGeocodeAddress(
   lat: number,
   lng: number
@@ -60,19 +104,24 @@ export async function reverseGeocodeAddress(
       body: JSON.stringify({ lat, lng }),
     });
 
-    const data = (await response.json()) as ReverseGeocodeResult;
-    if (!response.ok) {
-      return {
-        error: data.error || 'Unable to resolve street address from your GPS coordinates.',
-      };
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = (await response.json()) as ReverseGeocodeResult;
+      if (response.ok && (data.area || data.addressLine)) {
+        return {
+          area: data.area,
+          addressLine: data.addressLine,
+          formattedAddress: data.formattedAddress,
+          source: data.source,
+        };
+      }
     }
+  } catch {
+    // Fall back to OpenStreetMap Nominatim when static host has no /api/* backend
+  }
 
-    return {
-      area: data.area,
-      addressLine: data.addressLine,
-      formattedAddress: data.formattedAddress,
-      source: data.source,
-    };
+  try {
+    return await reverseGeocodeViaNominatim(lat, lng);
   } catch (err) {
     return {
       error: err instanceof Error ? err.message : 'Network error resolving address.',

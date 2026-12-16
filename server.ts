@@ -191,6 +191,7 @@ function isAllowedOrigin(origin: string): boolean {
     return true;
   }
   const configured = [
+    'https://fixnow1.netlify.app',
     process.env.ALLOWED_ORIGINS || '',
     process.env.CAPACITOR_SERVER_URL || '',
     process.env.RENDER_EXTERNAL_URL || '',

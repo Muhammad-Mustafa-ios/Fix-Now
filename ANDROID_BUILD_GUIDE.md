@@ -18,7 +18,7 @@ All host configuration files are already included in this repository:
 - **Render** (`render.yaml` included):
   1. In Render, click **New → Blueprint** (or **Web Service**) and select your GitHub repo.
   2. Render reads `render.yaml` (`npm install && npm run build`, `npm start`, `/api/health`) and turns on **Auto-Deploy** on every GitHub push.
-  3. Add your environment variables (`GEMINI_API_KEY`, `VITE_FIREBASE_*`, `VITE_GOOGLE_MAPS_API_KEY`).
+  3. No Firebase keys are needed; you can optionally add `GEMINI_API_KEY` later in Render's **Environment** tab if you want AI area insights enabled.
 - **Google Cloud Run** (`Dockerfile` included):
   1. In Cloud Run, click **Create Service → Continuously deploy from a repository (GitHub)** and choose **Dockerfile**.
   2. Set container port to `3000` and add your environment variables.

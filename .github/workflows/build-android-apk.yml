@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       live_server_url:
-        description: "Live Full-Stack HTTPS URL (e.g. https://fixnow.onrender.com or Cloud Run URL) for real-time GitHub updates"
+        description: "Live Full-Stack or Netlify HTTPS URL for real-time GitHub updates"
         required: false
-        default: ""
+        default: "https://fixnow1.netlify.app"
   push:
     branches:
       - main
@@ -61,7 +61,7 @@ jobs:
 
       - name: Install Capacitor & generate Android project
         env:
-          CAPACITOR_SERVER_URL: ${{ inputs.live_server_url || vars.FIXNOW_LIVE_URL }}
+          CAPACITOR_SERVER_URL: ${{ inputs.live_server_url || vars.FIXNOW_LIVE_URL || 'https://fixnow1.netlify.app' }}
         run: |
           npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
           npx cap add android

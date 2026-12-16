@@ -14,7 +14,10 @@ interface CapacitorConfig {
   };
 }
 
-const liveServerUrl = (process.env.CAPACITOR_SERVER_URL || '').trim().replace(/\/+$/, '');
+const DEFAULT_LIVE_URL = 'https://fixnow1.netlify.app';
+const liveServerUrl = (process.env.CAPACITOR_SERVER_URL || DEFAULT_LIVE_URL)
+  .trim()
+  .replace(/\/+$/, '');
 
 let liveHostname: string | undefined;
 if (liveServerUrl) {
@@ -33,11 +36,20 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
     cleartext: liveServerUrl.startsWith('http://'),
     ...(liveServerUrl ? { url: liveServerUrl } : {}),
-    ...(liveHostname ? { allowNavigation: [liveHostname, '*.openstreetmap.org', '*.firebaseapp.com'] } : {}),
+    allowNavigation: Array.from(
+      new Set([
+        ...(liveHostname ? [liveHostname] : []),
+        'fixnow1.netlify.app',
+        '*.netlify.app',
+        '*.onrender.com',
+        '*.openstreetmap.org',
+        '*.firebaseapp.com',
+      ])
+    ),
   },
   android: {
     allowMixedContent: false,
-    backgroundColor: '#E8F8EF',
+    backgroundColor: '#EAF9F1',
   },
 };
 

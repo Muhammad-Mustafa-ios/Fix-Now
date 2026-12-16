@@ -339,8 +339,11 @@ export async function loadRegionalRoadGraph(forceReload = false): Promise<RoadGr
       const res = await fetch(apiUrl('/api/routing/graph'), {
         headers: { Accept: 'application/json' },
       });
-      if (res.status === 404 || res.status === 503) {
-        const body = (await res.json().catch(() => ({}))) as { message?: string };
+      const contentType = res.headers.get('content-type') || '';
+      if (res.status === 404 || res.status === 503 || !contentType.includes('application/json')) {
+        const body = contentType.includes('application/json')
+          ? ((await res.json().catch(() => ({}))) as { message?: string })
+          : {};
         const result: RoadGraphLoadResult = {
           status: 'awaiting_osm_import',
           graph: null,
