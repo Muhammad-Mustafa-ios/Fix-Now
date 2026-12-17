@@ -61,6 +61,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
   const [areaInsight, setAreaInsight] = useState<MapsGroundingInsight | null>(null);
   const [insightLoading, setInsightLoading] = useState(false);
   const [insightError, setInsightError] = useState<string | null>(null);
+  const [submittingAction, setSubmittingAction] = useState(false);
 
   useEffect(() => {
     if (request) {
@@ -108,7 +109,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
   const handleRefreshMyGps = async () => {
     const detected = await geo.detectOnce();
     if (detected) {
-      updateLocation(detected);
+      await updateLocation(detected);
       setFeedback({ ok: true, text: 'Your live GPS location has been updated for the customer.' });
     }
   };
@@ -136,36 +137,48 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
   const parsedAdditional = Math.max(0, Number(additionalCharges) || 0);
   const calculatedTotal = Math.round(parsedLabour + parsedParts + parsedAdditional);
 
-  const handleProgress = (nextStatus: 'travelling' | 'arrived' | 'in_progress' | 'completed') => {
+  const handleProgress = async (nextStatus: 'travelling' | 'arrived' | 'in_progress' | 'completed') => {
+    if (submittingAction) return;
     setFeedback(null);
-    const res = updateJobProgress(request.id, nextStatus);
-    if (res.error) {
-      setFeedback({ ok: false, text: res.error });
-    } else {
-      setFeedback({
-        ok: true,
-        text: `Job updated to "${PROGRESS_LABELS[nextStatus]}".`,
-      });
+    setSubmittingAction(true);
+    try {
+      const res = await updateJobProgress(request.id, nextStatus);
+      if (res.error) {
+        setFeedback({ ok: false, text: res.error });
+      } else {
+        setFeedback({
+          ok: true,
+          text: `Job updated to "${PROGRESS_LABELS[nextStatus]}".`,
+        });
+      }
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
-  const handleEstimateSubmit = (e: React.FormEvent) => {
+  const handleEstimateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingAction) return;
     setFeedback(null);
-    const res = submitJobEstimate({
-      requestId: request.id,
-      labourCost: Number(labourCost),
-      partsCost: Number(partsCost),
-      additionalCharges: Number(additionalCharges),
-      notes: estimateNotes,
-    });
-    if (res.error) {
-      setFeedback({ ok: false, text: res.error });
-    } else {
-      setFeedback({
-        ok: true,
-        text: `PKR estimate (${formatPKR(calculatedTotal)}) sent to ${request.customerName} for approval.`,
+    setSubmittingAction(true);
+    try {
+      const res = await submitJobEstimate({
+        requestId: request.id,
+        labourCost: Number(labourCost),
+        partsCost: Number(partsCost),
+        additionalCharges: Number(additionalCharges),
+        notes: estimateNotes,
       });
+      if (res.error) {
+        setFeedback({ ok: false, text: res.error });
+      } else {
+        setFeedback({
+          ok: true,
+          text: `PKR estimate (${formatPKR(calculatedTotal)}) sent to ${request.customerName} for approval.`,
+        });
+      }
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
@@ -328,8 +341,9 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => handleProgress('travelling')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2"
+                disabled={submittingAction}
+                onClick={() => void handleProgress('travelling')}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2"
               >
                 <Navigation className="w-4 h-4 text-emerald-100 shrink-0" />
                 <span>Start Travelling</span>
@@ -347,8 +361,9 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => handleProgress('arrived')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
+                disabled={submittingAction}
+                onClick={() => void handleProgress('arrived')}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
               >
                 <MapPin className="w-4 h-4 shrink-0" />
                 <span>Mark Arrived at Location</span>
@@ -451,9 +466,10 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
+                disabled={submittingAction}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
               >
-                Submit Estimate to Customer
+                {submittingAction ? 'Submitting Estimate...' : 'Submit Estimate to Customer'}
               </button>
             </form>
           )}
@@ -484,8 +500,9 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => handleProgress('in_progress')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
+                disabled={submittingAction}
+                onClick={() => void handleProgress('in_progress')}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
               >
                 <Hammer className="w-4 h-4 shrink-0" />
                 <span>Start Repair Work</span>
@@ -503,8 +520,9 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => handleProgress('completed')}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
+                disabled={submittingAction}
+                onClick={() => void handleProgress('completed')}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Complete Service</span>

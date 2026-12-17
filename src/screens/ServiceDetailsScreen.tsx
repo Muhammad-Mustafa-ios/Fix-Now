@@ -24,6 +24,7 @@ import { CategoryIllustration } from '../components/CategoryIllustration';
 import { HeroBannerVisual } from '../components/HeroBannerVisual';
 import { SlideToBookButton } from '../components/SlideToBookButton';
 import { UserAvatar } from '../components/UserAvatar';
+import { appwriteRepository } from '../services/appwriteRepository';
 import {
   CustomerTab,
   GeoLocation,
@@ -72,9 +73,6 @@ const SERVICE_HERO_IMAGES: Record<ServiceCategoryId, string> = {
 const ELECTRICAL_SAFETY_WARNING =
   'Do not touch sparking electrical panels. Keep away from the affected area and contact a qualified electrician. Electrical isolation and inspection must be performed by a qualified professional.';
 
-function getFavoriteStorageKey(customerId?: string): string {
-  return `fixnow_favorite_services_${customerId || 'guest'}`;
-}
 
 function parseDurationDisplay(rawDuration: string): { value: string; unit: string } {
   const cleaned = rawDuration.trim();
@@ -109,14 +107,21 @@ export const ServiceDetailsScreen: React.FC<ServiceDetailsScreenProps> = ({
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [selectedTechnicianId, setSelectedTechnicianId] = useState<string | undefined>(undefined);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
-  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(getFavoriteStorageKey(customerId));
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!customerId) {
+      setFavoriteIds([]);
+      return;
     }
-  });
+    void appwriteRepository.getFavoriteServiceIds(customerId).then((ids) => {
+      if (active) setFavoriteIds(ids);
+    });
+    return () => {
+      active = false;
+    };
+  }, [customerId]);
 
   useEffect(() => {
     setSelectedTechnicianId(undefined);
@@ -223,10 +228,8 @@ export const ServiceDetailsScreen: React.FC<ServiceDetailsScreenProps> = ({
       const next = prev.includes(serviceId)
         ? prev.filter((id) => id !== serviceId)
         : [...prev, serviceId];
-      try {
-        localStorage.setItem(getFavoriteStorageKey(customerId), JSON.stringify(next));
-      } catch {
-        // Ignore storage write restriction
+      if (customerId) {
+        void appwriteRepository.saveFavoriteServiceIds(customerId, next);
       }
       return next;
     });

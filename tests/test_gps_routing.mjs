@@ -25,7 +25,7 @@ import {
   publishRouteSession,
   stopLiveLocationSharing,
   validateLiveLocationNode,
-} from '../src/services/firebaseRealtime.ts';
+} from '../src/services/appwriteRealtime.ts';
 import { isValidCoordinatePair } from '../src/hooks/useGeolocation.ts';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -249,7 +249,7 @@ async function run() {
   assert.equal(recalcCheck.nextRouteVersion, 2);
   console.log('9. Deviation detection & cooldown routeVersion increment: OK');
 
-  // 10, 11 & 12. Two-way authorization, RTDB rules schema, completion stop-sharing, invalid payload rejection
+  // 10, 11 & 12. Two-way authorization, Appwrite tracking schema, completion stop-sharing, invalid payload rejection
   const sampleBooking = {
     id: 'REQ-TEST-101',
     customerId: 'cust-1',
@@ -311,14 +311,15 @@ async function run() {
   assert.equal(validateLiveLocationNode({ lat: 999, lng: 73 }).valid, false);
   assert.equal(validateLiveLocationNode({ lat: 33.72, lng: 73.05, accuracy: 12 }).valid, true);
 
-  // Verify database.rules.json exists & enforces liveLocations and routeSessions rules
-  const rulesJson = JSON.parse(
-    fs.readFileSync(path.resolve(process.cwd(), 'database.rules.json'), 'utf8')
+  // Verify Appwrite tracking schema configures live_tracking_locations and route_sessions with rowSecurity
+  const setupScript = fs.readFileSync(
+    path.resolve(process.cwd(), 'scripts/setup-appwrite.mjs'),
+    'utf8'
   );
-  assert.ok(rulesJson.rules?.liveLocations?.$bookingId?.customer?.['.write']);
-  assert.ok(rulesJson.rules?.liveLocations?.$bookingId?.technician?.['.write']);
-  assert.ok(rulesJson.rules?.routeSessions?.$bookingId?.['.read']);
-  console.log('10-12. Booking authorization, RTDB rules, completion stop-sharing & validation: OK');
+  assert.ok(setupScript.includes("tableId: 'live_tracking_locations'"));
+  assert.ok(setupScript.includes("tableId: 'route_sessions'"));
+  assert.ok(setupScript.includes('rowSecurity: true'));
+  console.log('10-12. Booking authorization, Appwrite tracking schema, completion stop-sharing & validation: OK');
 
   // 13. MinHeap technician matcher incorporating distance + ETA + rating + availability
   const ranked = rankTechniciansWithMinHeap({

@@ -106,7 +106,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => void logout()}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-emerald-100/85 hover:bg-white/10 hover:text-white transition-colors min-h-[44px]"
             >
               <LogOut className="w-4 h-4 shrink-0" />
@@ -162,7 +162,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             </button>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => void logout()}
               aria-label="Sign out"
               className="lg:hidden w-11 h-11 rounded-xl border border-white/70 bg-white/65 hover:bg-[#DCFCE7]/80 flex items-center justify-center text-[#143321] transition-colors"
             >
@@ -219,7 +219,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onMarkAllRead={markAllNotificationsRead}
         onDelete={deleteNotification}
         onSelectNotification={(item) => {
-          markNotificationRead(item.id);
+          void markNotificationRead(item.id);
           if (onSelectNotification) {
             setNotifOpen(false);
             onSelectNotification(item);

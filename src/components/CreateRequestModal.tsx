@@ -199,7 +199,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
       const detected = await geo.detectOnce();
       if (!detected) return;
       setRequestLocation(detected);
-      updateLocation(detected);
+      void updateLocation(detected);
       const [rev] = await Promise.all([
         reverseGeocodeAddress(detected.lat, detected.lng),
         runGroundingLookup(detected, area),
@@ -221,7 +221,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
       updatedAt: new Date().toISOString(),
     };
     setRequestLocation(nextLoc);
-    updateLocation(nextLoc);
+    void updateLocation(nextLoc);
   };
 
   const handleCategoryChange = (nextCat: ServiceCategoryId) => {

@@ -9,7 +9,6 @@ interface SlideToBookButtonProps {
 
 type SlideStatus = 'idle' | 'submitting' | 'confirmed';
 
-const TRACK_HEIGHT_PX = 56;
 const HANDLE_SIZE_PX = 48;
 const TRACK_PADDING_PX = 4;
 const MOVE_COMPLETE_RATIO = 0.92;

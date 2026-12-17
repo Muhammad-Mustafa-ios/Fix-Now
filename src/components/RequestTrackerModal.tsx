@@ -74,6 +74,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
   const [counterNotes, setCounterNotes] = useState<Record<string, string>>({});
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
+  const [submittingAction, setSubmittingAction] = useState(false);
 
   const assignedTechnician = useMemo(() => {
     if (!request?.assignedTechnicianId) return null;
@@ -178,45 +179,70 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
     request.status !== 'completed' &&
     request.status !== 'cancelled';
 
-  const handleApproveEstimate = () => {
+  const handleApproveEstimate = async () => {
+    if (submittingAction) return;
     setActionError(null);
-    const res = respondToEstimate(request.id, 'approved');
-    if (res.error) setActionError(res.error);
-  };
-
-  const handleRejectEstimate = () => {
-    setActionError(null);
-    const res = respondToEstimate(request.id, 'rejected', rejectNote.trim());
-    if (res.error) {
-      setActionError(res.error);
-    } else {
-      setShowRejectInput(false);
-      setRejectNote('');
+    setSubmittingAction(true);
+    try {
+      const res = await respondToEstimate(request.id, 'approved');
+      if (res.error) setActionError(res.error);
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
-  const handleCancelRequest = () => {
+  const handleRejectEstimate = async () => {
+    if (submittingAction) return;
     setActionError(null);
-    setActionSuccess(null);
-    const res = cancelServiceRequest(request.id);
-    if (res.error) setActionError(res.error);
-  };
-
-  const handleSelectOffer = (assignmentId: string, technicianName: string, rate: number) => {
-    setActionError(null);
-    setActionSuccess(null);
-    const res = selectTechnicianOffer(request.id, assignmentId);
-    if (res.error) {
-      setActionError(res.error);
-      return;
+    setSubmittingAction(true);
+    try {
+      const res = await respondToEstimate(request.id, 'rejected', rejectNote.trim());
+      if (res.error) {
+        setActionError(res.error);
+      } else {
+        setShowRejectInput(false);
+        setRejectNote('');
+      }
+    } finally {
+      setSubmittingAction(false);
     }
-    setNegotiatingOfferId(null);
-    setActionSuccess(
-      `${technicianName} selected at ${formatPKR(rate)}. Live arrival tracking is now active.`
-    );
   };
 
-  const handleSendCounterOffer = (assignmentId: string, technicianName: string) => {
+  const handleCancelRequest = async () => {
+    if (submittingAction) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setSubmittingAction(true);
+    try {
+      const res = await cancelServiceRequest(request.id);
+      if (res.error) setActionError(res.error);
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleSelectOffer = async (assignmentId: string, technicianName: string, rate: number) => {
+    if (submittingAction) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setSubmittingAction(true);
+    try {
+      const res = await selectTechnicianOffer(request.id, assignmentId);
+      if (res.error) {
+        setActionError(res.error);
+        return;
+      }
+      setNegotiatingOfferId(null);
+      setActionSuccess(
+        `${technicianName} selected at ${formatPKR(rate)}. Live arrival tracking is now active.`
+      );
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleSendCounterOffer = async (assignmentId: string, technicianName: string) => {
+    if (submittingAction) return;
     setActionError(null);
     setActionSuccess(null);
     const rawRate = Number(counterRates[assignmentId]);
@@ -224,20 +250,25 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
       setActionError('Please enter a valid counter-offer rate of at least Rs. 500.');
       return;
     }
-    const res = counterOfferTechnicianRate(
-      request.id,
-      assignmentId,
-      rawRate,
-      counterNotes[assignmentId]
-    );
-    if (res.error) {
-      setActionError(res.error);
-      return;
+    setSubmittingAction(true);
+    try {
+      const res = await counterOfferTechnicianRate(
+        request.id,
+        assignmentId,
+        rawRate,
+        counterNotes[assignmentId]
+      );
+      if (res.error) {
+        setActionError(res.error);
+        return;
+      }
+      setNegotiatingOfferId(null);
+      setActionSuccess(
+        `Counter-offer of ${formatPKR(rawRate)} sent to ${technicianName}.`
+      );
+    } finally {
+      setSubmittingAction(false);
     }
-    setNegotiatingOfferId(null);
-    setActionSuccess(
-      `Counter-offer of ${formatPKR(rawRate)} sent to ${technicianName}.`
-    );
   };
 
   return (
@@ -531,10 +562,11 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={submittingAction}
                                   onClick={() =>
-                                    handleSendCounterOffer(assignment.id, assignment.technicianName)
+                                    void handleSendCounterOffer(assignment.id, assignment.technicianName)
                                   }
-                                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center"
+                                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center"
                                 >
                                   Send Counter-Offer
                                 </button>
@@ -569,14 +601,15 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
 
                             <button
                               type="button"
+                              disabled={submittingAction}
                               onClick={() =>
-                                handleSelectOffer(
+                                void handleSelectOffer(
                                   assignment.id,
                                   assignment.technicianName,
                                   offeredAmount
                                 )
                               }
-                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 transition-colors"
+                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 transition-colors"
                             >
                               <CheckCircle2 className="w-4 h-4 shrink-0" />
                               <span>Select Offer ({formatPKR(offeredAmount)})</span>
@@ -734,8 +767,9 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={handleRejectEstimate}
-                        className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center"
+                        disabled={submittingAction}
+                        onClick={() => void handleRejectEstimate()}
+                        className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center text-center"
                       >
                         Confirm Rejection
                       </button>
@@ -743,8 +777,9 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={handleApproveEstimate}
-                      className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 transition-colors"
+                      disabled={submittingAction}
+                      onClick={() => void handleApproveEstimate()}
+                      className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 transition-colors"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>Approve Estimate</span>
@@ -849,19 +884,26 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={submittingAction}
+                  onClick={async () => {
+                    if (submittingAction) return;
                     setActionError(null);
                     setActionSuccess(null);
-                    const res = reportBookingProblem(request.id, reportReason);
-                    if (res.error) {
-                      setActionError(res.error);
-                      return;
+                    setSubmittingAction(true);
+                    try {
+                      const res = await reportBookingProblem(request.id, reportReason);
+                      if (res.error) {
+                        setActionError(res.error);
+                        return;
+                      }
+                      setReportOpen(false);
+                      setReportReason('');
+                      setActionSuccess('Issue reported to FixNow administrators.');
+                    } finally {
+                      setSubmittingAction(false);
                     }
-                    setReportOpen(false);
-                    setReportReason('');
-                    setActionSuccess('Issue reported to FixNow administrators.');
                   }}
-                  className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold"
                 >
                   Send Report
                 </button>
@@ -888,8 +930,9 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
               {canCancel && (
                 <button
                   type="button"
-                  onClick={handleCancelRequest}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                  disabled={submittingAction}
+                  onClick={() => void handleCancelRequest()}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-60 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
                 >
                   Cancel Request
                 </button>

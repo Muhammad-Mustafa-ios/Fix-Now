@@ -181,8 +181,6 @@ const DEPLOY_COMMIT_SHA =
 
 function isAllowedOrigin(origin: string): boolean {
   if (
-    origin === 'capacitor://localhost' ||
-    origin === 'ionic://localhost' ||
     origin === 'https://localhost' ||
     origin === 'http://localhost' ||
     origin.startsWith('http://localhost:') ||
@@ -193,7 +191,6 @@ function isAllowedOrigin(origin: string): boolean {
   const configured = [
     'https://fixnow1.netlify.app',
     process.env.ALLOWED_ORIGINS || '',
-    process.env.CAPACITOR_SERVER_URL || '',
     process.env.RENDER_EXTERNAL_URL || '',
     process.env.APP_URL || '',
   ]

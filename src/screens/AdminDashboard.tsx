@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardList,
+  Database,
   Eye,
   History,
   IdCard,
@@ -26,6 +27,7 @@ import { AdminRequestModal } from '../components/AdminRequestModal';
 import { AppShell, NavDestination } from '../components/AppShell';
 import { GpsMapMarkerItem, LiveGpsMap } from '../components/LiveGpsMap';
 import { NotificationPushCard } from '../components/NotificationPushCard';
+import { PasswordUpdateCard } from '../components/PasswordUpdateCard';
 import {
   formatNotificationDateTime,
   getNotificationVisualStyle,
@@ -65,6 +67,8 @@ export const AdminDashboard: React.FC = () => {
     dbState,
     userNotifications,
     unreadCount,
+    migrationInspection,
+    setMigrationOpen,
     performAdminTechnicianAction,
     undoLastAdminAction,
     markNotificationRead,
@@ -85,6 +89,7 @@ export const AdminDashboard: React.FC = () => {
   const [inspectingTechnicianId, setInspectingTechnicianId] = useState<string | null>(null);
 
   const [adminFeedback, setAdminFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [adminActionBusy, setAdminActionBusy] = useState(false);
   const [reasonTarget, setReasonTarget] = useState<{
     techId: string;
     techName: string;
@@ -210,39 +215,56 @@ export const AdminDashboard: React.FC = () => {
     return markers;
   }, [activeRequests, technicians]);
 
-  const handleTechAction = (
+  const handleTechAction = async (
     techId: string,
     actionType: 'verify_technician' | 'reject_technician' | 'suspend_technician' | 'reactivate_technician',
     reason?: string
   ) => {
+    if (adminActionBusy) return;
     setAdminFeedback(null);
-    const res = performAdminTechnicianAction(techId, actionType, reason);
-    if (res.error) {
-      setAdminFeedback({ ok: false, text: res.error });
-      return;
-    }
-    setReasonTarget(null);
-    setActionReason('');
-    if (res.technician && res.action) {
+    setAdminActionBusy(true);
+    const targetName = technicians.find((t) => t.id === techId)?.fullName || 'Technician';
+    const actionLabelMap: Record<typeof actionType, string> = {
+      verify_technician: 'Verified technician credentials',
+      reject_technician: 'Rejected technician application',
+      suspend_technician: 'Suspended technician account',
+      reactivate_technician: 'Reactivated technician account',
+    };
+    try {
+      const res = await performAdminTechnicianAction(techId, actionType, reason);
+      if (res.error) {
+        setAdminFeedback({ ok: false, text: res.error });
+        return;
+      }
+      setReasonTarget(null);
+      setActionReason('');
       setAdminFeedback({
         ok: true,
-        text: `${res.technician.fullName}: ${res.action.summary}`,
+        text: `${targetName}: ${actionLabelMap[actionType]}${reason?.trim() ? ` (${reason.trim()})` : ''}.`,
       });
+    } finally {
+      setAdminActionBusy(false);
     }
   };
 
-  const handleUndo = () => {
+  const handleUndo = async () => {
+    if (adminActionBusy) return;
     setAdminFeedback(null);
-    const res = undoLastAdminAction();
-    if (res.error) {
-      setAdminFeedback({ ok: false, text: res.error });
-      return;
-    }
-    if (res.undoneAction && res.technician) {
-      setAdminFeedback({
-        ok: true,
-        text: `Undid "${res.undoneAction.actionType.replace('_', ' ')}" — ${res.technician.fullName} restored to "${res.technician.verificationStatus}".`,
-      });
+    setAdminActionBusy(true);
+    try {
+      const res = await undoLastAdminAction();
+      if (res.error) {
+        setAdminFeedback({ ok: false, text: res.error });
+        return;
+      }
+      if (res.targetName) {
+        setAdminFeedback({
+          ok: true,
+          text: `Undid last administrative action — ${res.targetName} restored to "${res.restoredState || 'previous state'}".`,
+        });
+      }
+    } finally {
+      setAdminActionBusy(false);
     }
   };
 
@@ -268,8 +290,9 @@ export const AdminDashboard: React.FC = () => {
         {adminFeedback.ok && topUndoableAction && (
           <button
             type="button"
-            onClick={handleUndo}
-            className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white/85 border border-emerald-300 text-emerald-800 hover:bg-emerald-100/60 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 shrink-0 min-h-[38px]"
+            disabled={adminActionBusy}
+            onClick={() => void handleUndo()}
+            className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white/85 border border-emerald-300 text-emerald-800 hover:bg-emerald-100/60 disabled:opacity-60 text-xs font-semibold inline-flex items-center justify-center text-center gap-1.5 shrink-0 min-h-[38px]"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
             <span>Undo</span>
@@ -312,7 +335,7 @@ export const AdminDashboard: React.FC = () => {
   }, [adminNotifFilter, userNotifications]);
 
   const handleOpenAdminNotification = (item: AppNotification) => {
-    markNotificationRead(item.id);
+    void markNotificationRead(item.id);
     if (
       item.actionRoute === 'admin_technicians' ||
       item.eventType === 'admin_new_technician'
@@ -594,15 +617,17 @@ export const AdminDashboard: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleTechAction(tech.id, 'reject_technician', 'CNIC or credentials did not pass verification')}
-                            className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center justify-center text-center min-h-[40px]"
+                            disabled={adminActionBusy}
+                            onClick={() => void handleTechAction(tech.id, 'reject_technician', 'CNIC or credentials did not pass verification')}
+                            className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-60 text-xs font-semibold inline-flex items-center justify-center text-center min-h-[40px]"
                           >
                             Reject
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleTechAction(tech.id, 'verify_technician')}
-                            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center min-h-[40px] transition-colors"
+                            disabled={adminActionBusy}
+                            onClick={() => void handleTechAction(tech.id, 'verify_technician')}
+                            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center min-h-[40px] transition-colors"
                           >
                             Verify
                           </button>
@@ -749,6 +774,27 @@ export const AdminDashboard: React.FC = () => {
               </span>
             </div>
           </section>
+
+          <section className="fixnow-glass-card rounded-2xl p-6 space-y-4">
+            <PasswordUpdateCard />
+            {migrationInspection?.hasLegacyData && (
+              <div className="pt-4 border-t border-emerald-950/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Database className="w-4 h-4 text-[#16803C] shrink-0 mt-0.5" />
+                  <p className="text-xs text-slate-600">
+                    Legacy browser records detected for <span className="font-semibold text-[#143321]">{admin.email}</span>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMigrationOpen(true)}
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold min-h-[38px] shrink-0"
+                >
+                  Review &amp; Sync Data
+                </button>
+              </div>
+            )}
+          </section>
         </div>
       )}
 
@@ -830,12 +876,13 @@ export const AdminDashboard: React.FC = () => {
                 />
                 <button
                   type="button"
+                  disabled={adminActionBusy}
                   onClick={() =>
-                    handleTechAction(reasonTarget.techId, reasonTarget.actionType, actionReason)
+                    void handleTechAction(reasonTarget.techId, reasonTarget.actionType, actionReason)
                   }
-                  className="w-full sm:w-auto px-4 py-2 min-h-[42px] rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold inline-flex items-center justify-center text-center"
+                  className="w-full sm:w-auto px-4 py-2 min-h-[42px] rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center text-center"
                 >
-                  Confirm Action
+                  {adminActionBusy ? 'Saving...' : 'Confirm Action'}
                 </button>
               </div>
             </div>
@@ -930,8 +977,9 @@ export const AdminDashboard: React.FC = () => {
                             <>
                               <button
                                 type="button"
-                                onClick={() => handleTechAction(tech.id, 'verify_technician')}
-                                className="px-3 py-1.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[38px] transition-colors"
+                                disabled={adminActionBusy}
+                                onClick={() => void handleTechAction(tech.id, 'verify_technician')}
+                                className="px-3 py-1.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[38px] transition-colors"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                 <span>Verify</span>
@@ -976,8 +1024,9 @@ export const AdminDashboard: React.FC = () => {
                             tech.verificationStatus === 'rejected') && (
                             <button
                               type="button"
-                              onClick={() => handleTechAction(tech.id, 'reactivate_technician')}
-                              className="px-3 py-1.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
+                              disabled={adminActionBusy}
+                              onClick={() => void handleTechAction(tech.id, 'reactivate_technician')}
+                              className="px-3 py-1.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[38px]"
                             >
                               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                               <span>Reactivate</span>
@@ -1132,7 +1181,7 @@ export const AdminDashboard: React.FC = () => {
             {unreadCount > 0 && (
               <button
                 type="button"
-                onClick={markAllNotificationsRead}
+                onClick={() => void markAllNotificationsRead()}
                 className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#ECFDF3] hover:bg-[#d8efe4] text-[#16803C] text-xs font-semibold inline-flex items-center justify-center gap-1.5 min-h-[42px] shrink-0"
               >
                 <CheckCheck className="w-4 h-4 shrink-0" />
@@ -1267,7 +1316,7 @@ export const AdminDashboard: React.FC = () => {
                         {!item.read && (
                           <button
                             type="button"
-                            onClick={() => markNotificationRead(item.id)}
+                            onClick={() => void markNotificationRead(item.id)}
                             className="text-[11px] font-semibold text-[#16803C] hover:underline px-1.5 py-0.5"
                           >
                             Mark read
@@ -1275,7 +1324,7 @@ export const AdminDashboard: React.FC = () => {
                         )}
                         <button
                           type="button"
-                          onClick={() => deleteNotification(item.id)}
+                          onClick={() => void deleteNotification(item.id)}
                           aria-label={`Delete alert ${item.title}`}
                           className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                         >
@@ -1305,8 +1354,8 @@ export const AdminDashboard: React.FC = () => {
 
             <button
               type="button"
-              disabled={!topUndoableAction}
-              onClick={handleUndo}
+              disabled={!topUndoableAction || adminActionBusy}
+              onClick={() => void handleUndo()}
               className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 min-h-[44px]"
             >
               <RotateCcw className="w-4 h-4 shrink-0" />
@@ -1550,11 +1599,12 @@ export const AdminDashboard: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      disabled={adminActionBusy}
                       onClick={() => {
-                        handleTechAction(inspectingTechnician.id, 'verify_technician');
+                        void handleTechAction(inspectingTechnician.id, 'verify_technician');
                         setInspectingTechnicianId(null);
                       }}
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[44px] transition-colors"
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[44px] transition-colors"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>Verify Technician</span>
@@ -1586,11 +1636,12 @@ export const AdminDashboard: React.FC = () => {
                   inspectingTechnician.verificationStatus === 'rejected') && (
                   <button
                     type="button"
+                    disabled={adminActionBusy}
                     onClick={() => {
-                      handleTechAction(inspectingTechnician.id, 'reactivate_technician');
+                      void handleTechAction(inspectingTechnician.id, 'reactivate_technician');
                       setInspectingTechnicianId(null);
                     }}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[44px]"
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold shadow-xs inline-flex items-center justify-center text-center gap-1.5 min-h-[44px]"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" />
                     <span>Reactivate</span>

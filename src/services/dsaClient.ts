@@ -7,37 +7,6 @@ export interface DsaMatchResponse {
   executionTimeMs?: number;
 }
 
-interface CapacitorFixNowPlugin {
-  matchTechnicians: (options: {
-    categoryId: string;
-    problemName: string;
-    area: string;
-    baseVisitFee: number;
-    techniciansTable: string;
-  }) => Promise<{ candidates?: MatchingCandidate[]; engineSource?: string }>;
-}
-
-function formatTechniciansTable(technicians: Technician[]): string {
-  const clean = (s: string) => s.replace(/[|\r\n]/g, ' ').trim();
-  const cleanCsv = (list: string[]) => list.map((x) => clean(x).replace(/,/g, ' ')).join(',');
-  return technicians
-    .map((t) =>
-      [
-        clean(t.id),
-        clean(t.fullName),
-        clean(t.area),
-        cleanCsv(t.categories),
-        cleanCsv(t.skills),
-        Math.round(t.hourlyRate),
-        clean(t.availability),
-        clean(t.verificationStatus),
-        Math.round(t.reliabilityScore),
-        t.rating,
-      ].join('|')
-    )
-    .join('\n');
-}
-
 export async function matchTechniciansViaCppEngine(params: {
   categoryId: ServiceCategoryId;
   problemName: string;
@@ -45,32 +14,7 @@ export async function matchTechniciansViaCppEngine(params: {
   baseVisitFee: number;
   technicians: Technician[];
 }): Promise<DsaMatchResponse> {
-  // 1. If packaged on Android via Capacitor, invoke native C++ JNI plugin directly
-  const capWindow = window as unknown as {
-    Capacitor?: { Plugins?: { FixNowDsa?: CapacitorFixNowPlugin } };
-  };
-  const nativePlugin = capWindow.Capacitor?.Plugins?.FixNowDsa;
-  if (nativePlugin) {
-    try {
-      const nativeRes = await nativePlugin.matchTechnicians({
-        categoryId: params.categoryId,
-        problemName: params.problemName,
-        area: params.area,
-        baseVisitFee: params.baseVisitFee,
-        techniciansTable: formatTechniciansTable(params.technicians),
-      });
-      if (Array.isArray(nativeRes.candidates)) {
-        return {
-          candidates: nativeRes.candidates,
-          engineSource: 'cpp_dsa_engine',
-        };
-      }
-    } catch {
-      // Fall through to HTTP /api/dsa/match or local fallback
-    }
-  }
-
-  // 2. Otherwise call Express backend C++ DSA bridge (/api/dsa/match)
+  // Call Express backend C++ DSA bridge (/api/dsa/match)
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 3500);
 

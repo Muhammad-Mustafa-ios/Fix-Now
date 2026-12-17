@@ -11,9 +11,9 @@ interface NotificationsDrawerProps {
   open: boolean;
   notifications: AppNotification[];
   onClose: () => void;
-  onMarkRead: (id: string) => void;
-  onMarkAllRead: () => void;
-  onDelete?: (id: string) => void;
+  onMarkRead: (id: string) => void | Promise<void>;
+  onMarkAllRead: () => void | Promise<void>;
+  onDelete?: (id: string) => void | Promise<void>;
   onSelectNotification?: (item: AppNotification) => void;
   onOpenFullCenter?: () => void;
 }
@@ -69,7 +69,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
             {unreadCount > 0 && (
               <button
                 type="button"
-                onClick={onMarkAllRead}
+                onClick={() => void onMarkAllRead()}
                 className="inline-flex items-center justify-center text-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#16803C] hover:bg-[#ECFDF3] rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
               >
                 <CheckCheck className="w-4 h-4 shrink-0" />
@@ -138,7 +138,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                       if (onSelectNotification) {
                         onSelectNotification(item);
                       } else {
-                        onMarkRead(item.id);
+                        void onMarkRead(item.id);
                       }
                     }}
                     className="flex-1 flex items-start gap-3 text-left min-w-0"
@@ -182,7 +182,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onDelete(item.id);
+                        void onDelete(item.id);
                       }}
                       aria-label={`Delete ${item.title}`}
                       className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"

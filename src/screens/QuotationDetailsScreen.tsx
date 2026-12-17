@@ -279,10 +279,13 @@ export const QuotationDetailsScreen: React.FC<QuotationDetailsScreenProps> = ({
     !bookingRecord?.assignedTechnicianId &&
     quotation?.status === 'rate_offered';
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setRefreshing(true);
-    refreshState();
-    window.setTimeout(() => setRefreshing(false), 380);
+    try {
+      await refreshState();
+    } finally {
+      window.setTimeout(() => setRefreshing(false), 280);
+    }
   };
 
   const handleOpenCounterOffer = () => {
@@ -295,9 +298,9 @@ export const QuotationDetailsScreen: React.FC<QuotationDetailsScreenProps> = ({
     }, 60);
   };
 
-  const handleSendCounterOffer = (e: React.FormEvent) => {
+  const handleSendCounterOffer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingRecord || !quotation) return;
+    if (!bookingRecord || !quotation || counterSubmitting) return;
 
     setActionError(null);
     setActionSuccess(null);
@@ -327,46 +330,51 @@ export const QuotationDetailsScreen: React.FC<QuotationDetailsScreenProps> = ({
     }
 
     setCounterSubmitting(true);
-    const res = counterOfferTechnicianRate(
-      bookingRecord.id,
-      quotation.id,
-      roundedAmount,
-      counterNoteInput.trim() || undefined
-    );
-    setCounterSubmitting(false);
+    try {
+      const res = await counterOfferTechnicianRate(
+        bookingRecord.id,
+        quotation.id,
+        roundedAmount,
+        counterNoteInput.trim() || undefined
+      );
 
-    if (res.error) {
-      setCounterFieldError(res.error);
-      return;
+      if (res.error) {
+        setCounterFieldError(res.error);
+        return;
+      }
+
+      setShowCounterForm(false);
+      setCounterRateInput('');
+      setCounterNoteInput('');
+      setActionSuccess(
+        `Counter-offer of PKR ${roundedAmount.toLocaleString('en-PK')} sent to ${
+          technician?.fullName || quotation.technicianName
+        }. The original quotation remains preserved until they respond.`
+      );
+    } finally {
+      setCounterSubmitting(false);
     }
-
-    setShowCounterForm(false);
-    setCounterRateInput('');
-    setCounterNoteInput('');
-    setActionSuccess(
-      `Counter-offer of PKR ${roundedAmount.toLocaleString('en-PK')} sent to ${
-        technician?.fullName || quotation.technicianName
-      }. The original quotation remains preserved until they respond.`
-    );
   };
 
-  const handleConfirmAcceptOffer = () => {
-    if (!bookingRecord || !quotation) return;
+  const handleConfirmAcceptOffer = async () => {
+    if (!bookingRecord || !quotation || acceptSubmitting) return;
     setActionError(null);
     setActionSuccess(null);
     setAcceptSubmitting(true);
 
-    const res = selectTechnicianOffer(bookingRecord.id, quotation.id);
-    setAcceptSubmitting(false);
+    try {
+      const res = await selectTechnicianOffer(bookingRecord.id, quotation.id);
+      if (res.error) {
+        setActionError(res.error);
+        setConfirmAcceptOpen(false);
+        return;
+      }
 
-    if (res.error) {
-      setActionError(res.error);
       setConfirmAcceptOpen(false);
-      return;
+      onAcceptedOffer(bookingRecord.id);
+    } finally {
+      setAcceptSubmitting(false);
     }
-
-    setConfirmAcceptOpen(false);
-    onAcceptedOffer(bookingRecord.id);
   };
 
   const technicianDisplayName =

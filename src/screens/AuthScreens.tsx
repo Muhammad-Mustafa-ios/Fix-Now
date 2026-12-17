@@ -1,5 +1,19 @@
 import React, { useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Eye, EyeOff, IdCard, LocateFixed, MapPin, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  IdCard,
+  Loader2,
+  LocateFixed,
+  MailCheck,
+  MapPin,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { BrandMark, FIXNOW_TAGLINE } from '../components/BrandMark';
 import { GpsMapMarkerItem, LiveGpsMap } from '../components/LiveGpsMap';
 import { ProfilePictureUploader } from '../components/ProfilePictureUploader';
@@ -27,11 +41,27 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
   onChangeRole,
   onBack,
 }) => {
-  const { login, hasAdminAccount, registerCustomer, registerTechnician, registerAdmin } = useAuth();
+  const {
+    login,
+    hasAdminAccount,
+    appwriteConfigured,
+    registerCustomer,
+    registerTechnician,
+    registerAdmin,
+    resendVerificationEmail,
+    sendPasswordReset,
+  } = useAuth();
 
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetSentMessage, setResetSentMessage] = useState<string | null>(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -83,81 +113,163 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
     );
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-    const result = login(loginEmail, loginPassword, selectedRole);
-    if (result.error) {
-      setErrorMessage(result.error);
+    setResendMessage(null);
+    if (!appwriteConfigured) {
+      setErrorMessage(
+        'Appwrite Cloud environment variables (VITE_APPWRITE_ENDPOINT, VITE_APPWRITE_PROJECT_ID, and VITE_APPWRITE_DATABASE_ID) are not configured yet.'
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const result = await login(loginEmail, loginPassword, selectedRole);
+      if (result.needsEmailVerification) {
+        setPendingVerificationEmail(loginEmail.trim().toLowerCase());
+      }
+      if (result.error) {
+        setErrorMessage(result.error);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setResetSentMessage(null);
+    setSubmitting(true);
+    try {
+      const res = await sendPasswordReset(resetEmail);
+      if (res.error) {
+        setErrorMessage(res.error);
+      } else {
+        setResetSentMessage(
+          `Password reset link sent to ${resetEmail.trim().toLowerCase()}. Check your inbox and open the link to set a new password.`
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!pendingVerificationEmail) return;
+    setResendMessage(null);
+    setErrorMessage(null);
+    setSubmitting(true);
+    try {
+      const res = await resendVerificationEmail(pendingVerificationEmail);
+      if (res.error) {
+        setErrorMessage(res.error);
+      } else {
+        setResendMessage(`Verification email resent to ${pendingVerificationEmail}.`);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setResendMessage(null);
+
+    if (!appwriteConfigured) {
+      setErrorMessage(
+        'Appwrite Cloud environment variables (VITE_APPWRITE_ENDPOINT, VITE_APPWRITE_PROJECT_ID, and VITE_APPWRITE_DATABASE_ID) are not configured yet.'
+      );
+      return;
+    }
+
+    if (password.length < 8) {
+      setErrorMessage('Password must be at least 8 characters.');
+      return;
+    }
 
     if (password !== confirmPassword) {
       setErrorMessage('Passwords do not match.');
       return;
     }
 
-    if (selectedRole === 'customer') {
-      const result = registerCustomer({
-        fullName,
-        email,
-        phone,
-        password,
-        area,
-        addressLine,
-        profilePicture,
-        location: gpsLocation,
-      });
-      if (result.error) setErrorMessage(result.error);
-      return;
-    }
-
-    if (selectedRole === 'technician') {
-      const parsedExp = Number(experienceYears);
-      const parsedRate = Number(hourlyRate);
-      if (Number.isNaN(parsedExp) || parsedExp < 0) {
-        setErrorMessage('Enter valid years of experience.');
+    setSubmitting(true);
+    try {
+      if (selectedRole === 'customer') {
+        const result = await registerCustomer({
+          fullName,
+          email,
+          phone,
+          password,
+          area,
+          addressLine,
+          profilePicture,
+          location: gpsLocation,
+        });
+        if (result.needsEmailVerification) {
+          setPendingVerificationEmail(email.trim().toLowerCase());
+          return;
+        }
+        if (result.error) setErrorMessage(result.error);
         return;
       }
-      if (Number.isNaN(parsedRate) || parsedRate < 500) {
-        setErrorMessage('Visit/hourly rate must be at least Rs. 500.');
+
+      if (selectedRole === 'technician') {
+        const parsedExp = Number(experienceYears);
+        const parsedRate = Number(hourlyRate);
+        if (Number.isNaN(parsedExp) || parsedExp < 0) {
+          setErrorMessage('Enter valid years of experience.');
+          return;
+        }
+        if (Number.isNaN(parsedRate) || parsedRate < 500) {
+          setErrorMessage('Visit/hourly rate must be at least Rs. 500.');
+          return;
+        }
+        const result = await registerTechnician({
+          fullName,
+          email,
+          phone,
+          password,
+          area,
+          cnicNumber,
+          cnicImage,
+          profilePicture,
+          categories,
+          skills,
+          experienceYears: parsedExp,
+          hourlyRate: parsedRate,
+          bio,
+          location: gpsLocation,
+        });
+        if (result.needsEmailVerification) {
+          setPendingVerificationEmail(email.trim().toLowerCase());
+          return;
+        }
+        if (result.error) setErrorMessage(result.error);
         return;
       }
-      const result = registerTechnician({
-        fullName,
-        email,
-        phone,
-        password,
-        area,
-        cnicNumber,
-        cnicImage,
-        profilePicture,
-        categories,
-        skills,
-        experienceYears: parsedExp,
-        hourlyRate: parsedRate,
-        bio,
-        location: gpsLocation,
-      });
-      if (result.error) setErrorMessage(result.error);
-      return;
-    }
 
-    if (selectedRole === 'admin') {
-      const result = registerAdmin({
-        fullName,
-        email,
-        phone,
-        password,
-        area,
-        department,
-        location: gpsLocation,
-      });
-      if (result.error) setErrorMessage(result.error);
+      if (selectedRole === 'admin') {
+        const result = await registerAdmin({
+          fullName,
+          email,
+          phone,
+          password,
+          area,
+          department,
+          location: gpsLocation,
+        });
+        if (result.needsEmailVerification) {
+          setPendingVerificationEmail(email.trim().toLowerCase());
+          return;
+        }
+        if (result.error) setErrorMessage(result.error);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -241,6 +353,8 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                 type="button"
                 onClick={() => {
                   setErrorMessage(null);
+                  setPendingVerificationEmail(null);
+                  setForgotPasswordOpen(false);
                   onChangeRole(role);
                   if (role === 'admin') {
                     onChangeMode(hasAdminAccount ? 'login' : 'register');
@@ -263,26 +377,31 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                 {FIXNOW_TAGLINE}
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
-                {effectiveMode === 'login'
-                  ? `Sign in as ${selectedRole}`
-                  : selectedRole === 'admin'
-                    ? 'Set up Administrator account'
-                    : `Register as ${selectedRole}`}
+                {forgotPasswordOpen
+                  ? 'Reset your password'
+                  : effectiveMode === 'login'
+                    ? `Sign in as ${selectedRole}`
+                    : selectedRole === 'admin'
+                      ? 'Set up Administrator account'
+                      : `Register as ${selectedRole}`}
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1">
-                {effectiveMode === 'login'
-                  ? 'Enter your credentials to open your FixNow workspace.'
-                  : selectedRole === 'admin'
-                    ? 'Create the primary administrator account to verify technicians and monitor requests.'
-                    : 'Provide accurate local details for safe doorstep verification.'}
+                {forgotPasswordOpen
+                  ? 'Enter your account email to receive a secure password reset link.'
+                  : effectiveMode === 'login'
+                    ? 'Enter your credentials to open your FixNow workspace.'
+                    : selectedRole === 'admin'
+                      ? 'Create the primary administrator account to verify technicians and monitor requests.'
+                      : 'Provide accurate local details for safe doorstep verification.'}
               </p>
             </div>
 
-            {showModeToggle && (
+            {showModeToggle && !forgotPasswordOpen && (
               <button
                 type="button"
                 onClick={() => {
                   setErrorMessage(null);
+                  setPendingVerificationEmail(null);
                   onChangeMode(effectiveMode === 'login' ? 'register' : 'login');
                 }}
                 className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 min-h-[40px] px-2.5 inline-flex items-center justify-center text-center"
@@ -296,6 +415,17 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
             )}
           </div>
 
+          {!appwriteConfigured && (
+            <div className="mt-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
+              <p className="font-bold">Appwrite Cloud Setup Required</p>
+              <p>
+                Set <code className="font-mono font-semibold">VITE_APPWRITE_ENDPOINT</code>,{' '}
+                <code className="font-mono font-semibold">VITE_APPWRITE_PROJECT_ID</code>, and{' '}
+                <code className="font-mono font-semibold">VITE_APPWRITE_DATABASE_ID</code> in your environment variables to enable Appwrite authentication and syncing.
+              </p>
+            </div>
+          )}
+
           {errorMessage && (
             <div
               role="alert"
@@ -306,8 +436,92 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
             </div>
           )}
 
-          {effectiveMode === 'login' ? (
-            <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4" noValidate>
+          {pendingVerificationEmail && (
+            <div className="mt-5 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <MailCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold">Verify Your Email Address</p>
+                  <p className="leading-relaxed">
+                    We sent a verification link to{' '}
+                    <span className="font-semibold">{pendingVerificationEmail}</span>. Confirm your inbox, then sign in below.
+                  </p>
+                </div>
+              </div>
+              {resendMessage && (
+                <p className="text-[11px] font-semibold text-emerald-800">{resendMessage}</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleResendVerification()}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 font-semibold hover:bg-emerald-100 disabled:opacity-60"
+                >
+                  Resend Verification Email
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingVerificationEmail(null);
+                    setLoginEmail(pendingVerificationEmail);
+                    onChangeMode('login');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#16803C] text-white font-semibold"
+                >
+                  Go to Sign In
+                </button>
+              </div>
+            </div>
+          )}
+
+          {forgotPasswordOpen ? (
+            <form onSubmit={(e) => void handleResetPasswordSubmit(e)} className="mt-6 space-y-4" noValidate>
+              {resetSentMessage && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{resetSentMessage}</span>
+                </div>
+              )}
+              <div>
+                <label htmlFor="reset-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Account Email Address
+                </label>
+                <input
+                  id="reset-email"
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotPasswordOpen(false);
+                    setErrorMessage(null);
+                    setResetSentMessage(null);
+                  }}
+                  className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Back to Sign In
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2"
+                >
+                  {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>Send Reset Link</span>
+                </button>
+              </div>
+            </form>
+          ) : effectiveMode === 'login' ? (
+            <form onSubmit={(e) => void handleLoginSubmit(e)} className="mt-6 space-y-4" noValidate>
               <div>
                 <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Email Address
@@ -324,9 +538,22 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
               </div>
 
               <div>
-                <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Password
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700">
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setResetEmail(loginEmail);
+                      setForgotPasswordOpen(true);
+                    }}
+                    className="text-[11px] font-semibold text-[#16803C] hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
                 <div className="relative">
                   <input
                     id="login-password"
@@ -334,7 +561,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     required
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
+                    placeholder="Minimum 8 characters"
                     className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                   />
                   <button
@@ -350,13 +577,15 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors mt-2"
+                disabled={submitting}
+                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors mt-2"
               >
-                Sign In
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
               </button>
             </form>
           ) : (
-            <form onSubmit={handleRegisterSubmit} className="mt-6 space-y-4" noValidate>
+            <form onSubmit={(e) => void handleRegisterSubmit(e)} className="mt-6 space-y-4" noValidate>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="reg-name" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -652,11 +881,11 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                               key={skill}
                               type="button"
                               onClick={() => toggleSkill(skill)}
-                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors min-h-[38px] inline-flex items-center justify-center text-center ${
-                              active
-                                ? 'bg-[#16803C] border-[#16803C] text-white'
-                                : 'bg-white/70 border-white/75 text-[#143321] hover:bg-[#DCFCE7]/70'
-                            }`}
+                              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors min-h-[38px] inline-flex items-center justify-center text-center ${
+                                active
+                                  ? 'bg-[#16803C] border-[#16803C] text-white'
+                                  : 'bg-white/70 border-white/75 text-[#143321] hover:bg-[#DCFCE7]/70'
+                              }`}
                             >
                               {skill}
                             </button>
@@ -724,7 +953,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 6 characters"
+                    placeholder="At least 8 characters"
                     className="w-full h-11 px-3.5 rounded-xl bg-white/75 border border-[#16803C]/25 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
@@ -746,13 +975,19 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
+                disabled={submitting}
+                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center gap-2 transition-colors"
               >
-                {selectedRole === 'technician'
-                  ? 'Submit for CNIC Verification'
-                  : selectedRole === 'admin'
-                    ? 'Create Administrator Account'
-                    : 'Create Customer Account'}
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {submitting
+                    ? 'Submitting...'
+                    : selectedRole === 'technician'
+                      ? 'Submit for CNIC Verification'
+                      : selectedRole === 'admin'
+                        ? 'Create Administrator Account'
+                        : 'Create Customer Account'}
+                </span>
               </button>
             </form>
           )}

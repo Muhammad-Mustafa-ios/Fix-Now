@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Database,
   Droplets,
   Hammer,
   Home,
@@ -26,6 +27,7 @@ import { BrandMark, FIXNOW_TAGLINE } from '../components/BrandMark';
 import { CategoryIllustration } from '../components/CategoryIllustration';
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { HeroBannerVisual } from '../components/HeroBannerVisual';
+import { PasswordUpdateCard } from '../components/PasswordUpdateCard';
 import { ProfilePictureUploader } from '../components/ProfilePictureUploader';
 import { RequestTrackerModal } from '../components/RequestTrackerModal';
 import { ReviewListItem, StarRatingDisplay } from '../components/TechnicianReviewCard';
@@ -272,6 +274,8 @@ export const CustomerDashboard: React.FC = () => {
     dbState,
     userNotifications,
     unreadCount,
+    migrationInspection,
+    setMigrationOpen,
     logout,
     updateProfile,
     updateProfilePicture,
@@ -284,7 +288,7 @@ export const CustomerDashboard: React.FC = () => {
 
   const geo = useGeolocation({
     onLocationUpdate: (loc) => {
-      updateLocation(loc);
+      void updateLocation(loc);
     },
   });
 
@@ -605,6 +609,7 @@ export const CustomerDashboard: React.FC = () => {
   const [locationAreaInput, setLocationAreaInput] = useState(customer.area || '');
   const [locationAddressInput, setLocationAddressInput] = useState(customer.addressLine || '');
   const [locationDetecting, setLocationDetecting] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
   const [locationFeedback, setLocationFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Profile form state
@@ -613,6 +618,7 @@ export const CustomerDashboard: React.FC = () => {
   const [profileArea, setProfileArea] = useState(customer.area);
   const [profileAddress, setProfileAddress] = useState(customer.addressLine || '');
   const [trackingAddress, setTrackingAddress] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const firstName = customer.fullName?.trim().split(/\s+/)[0] || '';
@@ -764,7 +770,7 @@ export const CustomerDashboard: React.FC = () => {
     try {
       const detected = await geo.detectOnce();
       if (!detected) return;
-      updateLocation(detected);
+      void updateLocation(detected);
       const resolved = await reverseGeocodeAddress(detected.lat, detected.lng);
       if (resolved.error) {
         setLocationFeedback({ ok: false, text: resolved.error });
@@ -790,35 +796,47 @@ export const CustomerDashboard: React.FC = () => {
     }
   };
 
-  const handleSaveLocationModal = (e: React.FormEvent) => {
+  const handleSaveLocationModal = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updateProfile({
-      fullName: customer.fullName,
-      phone: customer.phone,
-      area: locationAreaInput,
-      addressLine: locationAddressInput,
-    });
-    if (res.error) {
-      setLocationFeedback({ ok: false, text: res.error });
-      return;
+    if (savingLocation) return;
+    setSavingLocation(true);
+    try {
+      const res = await updateProfile({
+        fullName: customer.fullName,
+        phone: customer.phone,
+        area: locationAreaInput,
+        addressLine: locationAddressInput,
+      });
+      if (res.error) {
+        setLocationFeedback({ ok: false, text: res.error });
+        return;
+      }
+      setProfileArea(locationAreaInput);
+      setProfileAddress(locationAddressInput);
+      setLocationModalOpen(false);
+    } finally {
+      setSavingLocation(false);
     }
-    setProfileArea(locationAreaInput);
-    setProfileAddress(locationAddressInput);
-    setLocationModalOpen(false);
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updateProfile({
-      fullName: profileName,
-      phone: profilePhone,
-      area: profileArea,
-      addressLine: profileAddress,
-    });
-    if (res.error) {
-      setProfileFeedback({ ok: false, text: res.error });
-    } else {
-      setProfileFeedback({ ok: true, text: 'Customer profile updated and saved.' });
+    if (savingProfile) return;
+    setSavingProfile(true);
+    try {
+      const res = await updateProfile({
+        fullName: profileName,
+        phone: profilePhone,
+        area: profileArea,
+        addressLine: profileAddress,
+      });
+      if (res.error) {
+        setProfileFeedback({ ok: false, text: res.error });
+      } else {
+        setProfileFeedback({ ok: true, text: 'Customer profile updated and saved.' });
+      }
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -828,7 +846,7 @@ export const CustomerDashboard: React.FC = () => {
     try {
       const detected = await geo.detectOnce();
       if (!detected) return;
-      updateLocation(detected);
+      void updateLocation(detected);
       const resolved = await reverseGeocodeAddress(detected.lat, detected.lng);
       if (resolved.error) {
         setProfileFeedback({ ok: false, text: resolved.error });
@@ -852,7 +870,7 @@ export const CustomerDashboard: React.FC = () => {
   };
 
   const handleOpenCustomerNotification = (item: AppNotification) => {
-    markNotificationRead(item.id);
+    void markNotificationRead(item.id);
     if (!item.requestId) return;
 
     const targetReq = customerRequests.find((r) => r.id === item.requestId);
@@ -927,7 +945,9 @@ export const CustomerDashboard: React.FC = () => {
           onBookService={(catId, probId, preferredTechId) =>
             openCreateRequest(catId, probId, preferredTechId)
           }
-          onRequireAuth={logout}
+          onRequireAuth={() => {
+            void logout();
+          }}
         />
       ) : activeTab === 'booking_request' ? (
         <BookingRequestScreen
@@ -1937,7 +1957,7 @@ export const CustomerDashboard: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={logout}
+                onClick={() => void logout()}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/75 bg-white/75 hover:bg-white text-xs font-semibold text-[#143321] min-h-[42px]"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
@@ -1949,8 +1969,8 @@ export const CustomerDashboard: React.FC = () => {
               name={customer.fullName}
               imageUrl={customer.profilePicture}
               subtitle="Visible to technicians and support administrators when your service request is active."
-              onChange={(nextUrl) => {
-                const res = updateProfilePicture(nextUrl);
+              onChange={async (nextUrl) => {
+                const res = await updateProfilePicture(nextUrl);
                 if (res.error) {
                   setProfileFeedback({ ok: false, text: res.error });
                 } else {
@@ -1963,7 +1983,7 @@ export const CustomerDashboard: React.FC = () => {
             />
 
             <form
-              onSubmit={handleSaveProfile}
+              onSubmit={(e) => void handleSaveProfile(e)}
               className="fixnow-glass-card rounded-2xl p-6 space-y-4"
             >
               {profileFeedback && (
@@ -2071,12 +2091,42 @@ export const CustomerDashboard: React.FC = () => {
                 <span className="text-xs text-slate-600 text-center sm:text-left">{customer.email}</span>
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
+                  disabled={savingProfile}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold min-h-[44px] inline-flex items-center justify-center text-center"
                 >
-                  Save Changes
+                  {savingProfile ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
+
+            <div className="fixnow-glass-card rounded-2xl p-6">
+              <PasswordUpdateCard />
+            </div>
+
+            {migrationInspection?.hasLegacyData && (
+              <div className="fixnow-mint-glass rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white/80 text-[#16803C] flex items-center justify-center shrink-0">
+                    <Database className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-[#0D3B20]">
+                      Saved Browser Data Detected
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Sync eligible legacy bookings, addresses, and notifications for {customer.email} into Appwrite Cloud.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMigrationOpen(true)}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold min-h-[42px] shrink-0"
+                >
+                  Review &amp; Sync Data
+                </button>
+              </div>
+            )}
           </div>
         )}
       </main>
@@ -2139,7 +2189,7 @@ export const CustomerDashboard: React.FC = () => {
           aria-label="Update Service Location"
         >
           <form
-            onSubmit={handleSaveLocationModal}
+            onSubmit={(e) => void handleSaveLocationModal(e)}
             className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between gap-3">
@@ -2232,9 +2282,10 @@ export const CustomerDashboard: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold"
+                disabled={savingLocation}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs font-semibold"
               >
-                Save Location
+                {savingLocation ? 'Saving...' : 'Save Location'}
               </button>
             </div>
           </form>

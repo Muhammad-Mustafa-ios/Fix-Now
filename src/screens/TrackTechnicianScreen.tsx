@@ -34,7 +34,7 @@ import {
   publishLiveLocation,
   subscribeBookingTracking,
   TrackingBackendMode,
-} from '../services/firebaseRealtime';
+} from '../services/appwriteRealtime';
 import {
   Customer,
   CustomerTab,
@@ -107,6 +107,7 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
   const [chatNote, setChatNote] = useState('');
   const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [cancelFeedback, setCancelFeedback] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const lastSharedRef = useRef<string>('');
 
@@ -240,7 +241,7 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
     return nowTick - technicianLastUpdatedMs > STALE_TECH_MS;
   }, [nowTick, request, technicianLastUpdatedMs, technicianPin]);
 
-  // Compute or use RTDB route polyline strictly via DSA shortest-path engine
+  // Compute or use Appwrite route polyline strictly via DSA shortest-path engine
   const computedRoute = useMemo(() => {
     if (!technicianPin || !customerPin) return null;
     if (routeSession?.polylineCoords && routeSession.polylineCoords.length >= 2) {
@@ -359,13 +360,18 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
     }
   };
 
-  const handleCancelBooking = () => {
-    if (!request) return;
-    const res = cancelServiceRequest(request.id);
-    if (res.error) {
-      setCancelFeedback(res.error);
-    } else {
-      setCancelFeedback('Booking cancelled and live location sharing stopped.');
+  const handleCancelBooking = async () => {
+    if (!request || cancelling) return;
+    setCancelling(true);
+    try {
+      const res = await cancelServiceRequest(request.id);
+      if (res.error) {
+        setCancelFeedback(res.error);
+      } else {
+        setCancelFeedback('Booking cancelled and live location sharing stopped.');
+      }
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -674,7 +680,11 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
           {graphStatus === 'awaiting_osm_import' && !computedRoute && (
             <p className="text-[11px] text-slate-700 fixnow-glass-card rounded-xl px-3 py-2">
               Road-path polyline will render once the Islamabad/Rawalpindi OpenStreetMap road extract is imported; straight-line GPS markers remain live.
-              {trackingMode === 'local_sync' ? ' (Sync: local cross-tab channel)' : ''}
+              {trackingMode === 'appwrite_realtime'
+                ? ' (Sync: Appwrite Realtime)'
+                : trackingMode === 'local_sync'
+                  ? ' (Sync: local cross-tab channel)'
+                  : ''}
             </p>
           )}
         </section>
@@ -841,11 +851,12 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
           ) : canCancel ? (
             <button
               type="button"
-              onClick={handleCancelBooking}
-              className="min-h-[46px] px-4 py-2.5 rounded-2xl bg-white hover:bg-rose-50 border-[1.5px] border-rose-400 text-rose-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+              disabled={cancelling}
+              onClick={() => void handleCancelBooking()}
+              className="min-h-[46px] px-4 py-2.5 rounded-2xl bg-white hover:bg-rose-50 disabled:opacity-60 border-[1.5px] border-rose-400 text-rose-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <X className="w-4 h-4 shrink-0" />
-              <span>Cancel Booking</span>
+              <span>{cancelling ? 'Cancelling...' : 'Cancel Booking'}</span>
             </button>
           ) : (
             <button
@@ -862,10 +873,11 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
           <div className="text-center">
             <button
               type="button"
-              onClick={handleCancelBooking}
-              className="text-xs font-semibold text-rose-700 hover:underline py-1"
+              disabled={cancelling}
+              onClick={() => void handleCancelBooking()}
+              className="text-xs font-semibold text-rose-700 hover:underline disabled:opacity-60 py-1"
             >
-              Cancel Booking Prior to Work
+              {cancelling ? 'Cancelling Booking...' : 'Cancel Booking Prior to Work'}
             </button>
           </div>
         )}

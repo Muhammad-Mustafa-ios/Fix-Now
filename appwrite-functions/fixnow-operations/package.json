@@ -1,0 +1,10 @@
+{
+  "name": "fixnow-operations",
+  "version": "1.0.0",
+  "description": "Server-side privileged operations, RBAC enforcement, transactions, and notifications for FixNow on Appwrite Functions.",
+  "main": "src/main.js",
+  "type": "module",
+  "dependencies": {
+    "node-appwrite": "^25.1.0"
+  }
+}

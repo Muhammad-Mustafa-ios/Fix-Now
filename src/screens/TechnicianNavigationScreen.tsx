@@ -37,7 +37,7 @@ import {
   publishRouteSession,
   stopLiveLocationSharing,
   subscribeBookingTracking,
-} from '../services/firebaseRealtime';
+} from '../services/appwriteRealtime';
 import { Customer, LiveLocationsBookingRecord, Technician, TrackingStatus } from '../types/fixnow';
 import { formatDistanceKm } from '../utils/geo';
 
@@ -96,6 +96,7 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
   const [etaDisclaimer, setEtaDisclaimer] = useState<string>('');
   const [routeVersion, setRouteVersion] = useState(1);
   const [actionFeedback, setActionFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [advancingStatus, setAdvancingStatus] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
 
   const recentSpeedsRef = useRef<number[]>([]);
@@ -114,7 +115,7 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
     };
   }, []);
 
-  // Subscribe to booking RTDB sync (allows live customer location updates)
+  // Subscribe to booking Appwrite Realtime sync (allows live customer location updates)
   useEffect(() => {
     if (!request) return;
     const unsubscribe = subscribeBookingTracking({
@@ -377,22 +378,27 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
     }
   };
 
-  const handleAdvanceStatus = (nextStatus: 'travelling' | 'arrived' | 'completed') => {
-    if (!request) return;
+  const handleAdvanceStatus = async (nextStatus: 'travelling' | 'arrived' | 'completed') => {
+    if (!request || advancingStatus) return;
     setActionFeedback(null);
-    const res = updateJobProgress(request.id, nextStatus);
-    if (res.error) {
-      setActionFeedback({ ok: false, text: res.error });
-    } else {
-      setActionFeedback({
-        ok: true,
-        text:
-          nextStatus === 'travelling'
-            ? 'Navigation active. Customer now sees your live GPS route.'
-            : nextStatus === 'arrived'
-              ? 'Marked as arrived! Submit inspection estimate inside Job Details.'
-              : 'Service completed and live GPS sharing stopped.',
-      });
+    setAdvancingStatus(true);
+    try {
+      const res = await updateJobProgress(request.id, nextStatus);
+      if (res.error) {
+        setActionFeedback({ ok: false, text: res.error });
+      } else {
+        setActionFeedback({
+          ok: true,
+          text:
+            nextStatus === 'travelling'
+              ? 'Navigation active. Customer now sees your live GPS route.'
+              : nextStatus === 'arrived'
+                ? 'Marked as arrived! Submit inspection estimate inside Job Details.'
+                : 'Service completed and live GPS sharing stopped.',
+        });
+      }
+    } finally {
+      setAdvancingStatus(false);
     }
   };
 
@@ -705,22 +711,24 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
           {request.status === 'assigned' && (
             <button
               type="button"
-              onClick={() => handleAdvanceStatus('travelling')}
-              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs"
+              disabled={advancingStatus}
+              onClick={() => void handleAdvanceStatus('travelling')}
+              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs"
             >
               <Navigation className="w-4 h-4" />
-              <span>Start Travelling</span>
+              <span>{advancingStatus ? 'Updating...' : 'Start Travelling'}</span>
             </button>
           )}
 
           {request.status === 'travelling' && (
             <button
               type="button"
-              onClick={() => handleAdvanceStatus('arrived')}
-              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs"
+              disabled={advancingStatus}
+              onClick={() => void handleAdvanceStatus('arrived')}
+              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs"
             >
               <Flag className="w-4 h-4" />
-              <span>Mark as Arrived</span>
+              <span>{advancingStatus ? 'Updating...' : 'Mark as Arrived'}</span>
             </button>
           )}
 

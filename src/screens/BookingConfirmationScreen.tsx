@@ -18,7 +18,6 @@ import {
   ShieldCheck,
   Snowflake,
   Star,
-  Wrench,
   Zap,
 } from 'lucide-react';
 import { UserAvatar } from '../components/UserAvatar';

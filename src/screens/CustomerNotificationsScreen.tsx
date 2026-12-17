@@ -20,9 +20,9 @@ import {
 interface CustomerNotificationsScreenProps {
   notifications: AppNotification[];
   unreadCount: number;
-  onMarkRead: (id: string) => void;
-  onMarkAllRead: () => void;
-  onDelete: (id: string) => void;
+  onMarkRead: (id: string) => void | Promise<void>;
+  onMarkAllRead: () => void | Promise<void>;
+  onDelete: (id: string) => void | Promise<void>;
   onOpenNotification: (item: AppNotification) => void;
   onNavigateTab: (tab: 'home' | 'requests' | 'notifications' | 'profile') => void;
   embedded?: boolean;
@@ -86,7 +86,7 @@ export const CustomerNotificationsScreen: React.FC<CustomerNotificationsScreenPr
           {unreadCount > 0 && (
             <button
               type="button"
-              onClick={onMarkAllRead}
+              onClick={() => void onMarkAllRead()}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ECFDF3] hover:bg-[#d8efe4] text-[#16803C] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] self-start sm:self-auto"
             >
               <CheckCheck className="w-4 h-4 shrink-0" />
@@ -126,7 +126,7 @@ export const CustomerNotificationsScreen: React.FC<CustomerNotificationsScreenPr
             {unreadCount > 0 && (
               <button
                 type="button"
-                onClick={onMarkAllRead}
+                onClick={() => void onMarkAllRead()}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#ECFDF3] hover:bg-[#d8efe4] text-[#16803C] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
               >
                 <CheckCheck className="w-4 h-4 shrink-0" />
@@ -269,7 +269,7 @@ export const CustomerNotificationsScreen: React.FC<CustomerNotificationsScreenPr
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onMarkRead(item.id);
+                            void onMarkRead(item.id);
                           }}
                           className="text-[11px] font-semibold text-[#16803C] hover:underline px-1.5 py-0.5"
                         >
@@ -280,7 +280,7 @@ export const CustomerNotificationsScreen: React.FC<CustomerNotificationsScreenPr
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onDelete(item.id);
+                          void onDelete(item.id);
                         }}
                         aria-label={`Delete notification ${item.title}`}
                         className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"

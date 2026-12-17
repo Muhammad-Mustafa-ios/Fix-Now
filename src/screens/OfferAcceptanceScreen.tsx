@@ -352,23 +352,25 @@ export const OfferAcceptanceScreen: React.FC<OfferAcceptanceScreenProps> = ({
   const isCounterPendingTechResponse =
     quotation?.negotiationStatus === 'customer_countered';
 
-  const handleConfirmAccept = () => {
+  const handleConfirmAccept = async () => {
     if (!bookingRecord || !quotation || acceptSubmitting) return;
     setActionError(null);
     setActionSuccess(null);
     setAcceptSubmitting(true);
 
-    const res = selectTechnicianOffer(bookingRecord.id, quotation.id);
-    setAcceptSubmitting(false);
+    try {
+      const res = await selectTechnicianOffer(bookingRecord.id, quotation.id);
+      if (res.error) {
+        setConfirmAcceptOpen(false);
+        setActionError(res.error);
+        return;
+      }
 
-    if (res.error) {
       setConfirmAcceptOpen(false);
-      setActionError(res.error);
-      return;
+      onAcceptedOffer(bookingRecord.id);
+    } finally {
+      setAcceptSubmitting(false);
     }
-
-    setConfirmAcceptOpen(false);
-    onAcceptedOffer(bookingRecord.id);
   };
 
   const handleOpenCounterSheet = () => {
@@ -385,7 +387,7 @@ export const OfferAcceptanceScreen: React.FC<OfferAcceptanceScreenProps> = ({
     setCounterSheetOpen(true);
   };
 
-  const handleSubmitCounterOffer = (e: React.FormEvent) => {
+  const handleSubmitCounterOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bookingRecord || !quotation || counterSubmitting) return;
 
@@ -424,27 +426,30 @@ export const OfferAcceptanceScreen: React.FC<OfferAcceptanceScreenProps> = ({
     }
 
     setCounterSubmitting(true);
-    const res = counterOfferTechnicianRate(
-      bookingRecord.id,
-      quotation.id,
-      rounded,
-      counterNoteInput.trim() || undefined
-    );
-    setCounterSubmitting(false);
+    try {
+      const res = await counterOfferTechnicianRate(
+        bookingRecord.id,
+        quotation.id,
+        rounded,
+        counterNoteInput.trim() || undefined
+      );
 
-    if (res.error) {
-      setCounterError(res.error);
-      return;
+      if (res.error) {
+        setCounterError(res.error);
+        return;
+      }
+
+      setCounterSheetOpen(false);
+      setCounterRateInput('');
+      setCounterNoteInput('');
+      setActionSuccess(
+        `Counter Offer Sent: PKR ${rounded.toLocaleString('en-PK')} sent to ${
+          technician?.fullName || quotation.technicianName
+        }. Awaiting technician response.`
+      );
+    } finally {
+      setCounterSubmitting(false);
     }
-
-    setCounterSheetOpen(false);
-    setCounterRateInput('');
-    setCounterNoteInput('');
-    setActionSuccess(
-      `Counter Offer Sent: PKR ${rounded.toLocaleString('en-PK')} sent to ${
-        technician?.fullName || quotation.technicianName
-      }. Awaiting technician response.`
-    );
   };
 
   const technicianDisplayName =

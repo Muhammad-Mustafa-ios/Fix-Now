@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Database,
   IdCard,
   LayoutDashboard,
   LocateFixed,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AppShell, NavDestination } from '../components/AppShell';
 import { GpsMapMarkerItem, LiveGpsMap } from '../components/LiveGpsMap';
+import { PasswordUpdateCard } from '../components/PasswordUpdateCard';
 import { ProfilePictureUploader } from '../components/ProfilePictureUploader';
 import { TechnicianJobModal } from '../components/TechnicianJobModal';
 import { ReviewListItem, StarRatingDisplay } from '../components/TechnicianReviewCard';
@@ -51,6 +53,8 @@ export const TechnicianDashboard: React.FC = () => {
     dbState,
     userNotifications,
     unreadCount,
+    migrationInspection,
+    setMigrationOpen,
     setTechnicianAvailability,
     updateProfile,
     updateProfilePicture,
@@ -66,7 +70,7 @@ export const TechnicianDashboard: React.FC = () => {
 
   const geo = useGeolocation({
     onLocationUpdate: (loc) => {
-      updateLocation(loc);
+      void updateLocation(loc);
     },
   });
 
@@ -87,6 +91,10 @@ export const TechnicianDashboard: React.FC = () => {
   const [profileRate, setProfileRate] = useState(String(technician.hourlyRate));
   const [profileBio, setProfileBio] = useState(technician.bio);
   const [trackingAddress, setTrackingAddress] = useState(false);
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [offerActionBusyId, setOfferActionBusyId] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [cnicSubmitting, setCnicSubmitting] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const cnicFileRef = useRef<HTMLInputElement | null>(null);
@@ -208,19 +216,26 @@ export const TechnicianDashboard: React.FC = () => {
     return markers;
   }, [activeJobs, pendingOffers, technician.area, technician.availability, technician.fullName, technician.id, technician.location]);
 
-  const handleAvailabilityChange = (next: AvailabilityStatus) => {
+  const handleAvailabilityChange = async (next: AvailabilityStatus) => {
+    if (availabilityBusy) return;
     setAvailabilityError(null);
-    const res = setTechnicianAvailability(next);
-    if (res.error) {
-      setAvailabilityError(res.error);
+    setAvailabilityBusy(true);
+    try {
+      const res = await setTechnicianAvailability(next);
+      if (res.error) {
+        setAvailabilityError(res.error);
+      }
+    } finally {
+      setAvailabilityBusy(false);
     }
   };
 
-  const handleSendRateOffer = (
+  const handleSendRateOffer = async (
     assignmentId: string,
     requestId: string,
     defaultAmount: number
   ) => {
+    if (offerActionBusyId) return;
     setOfferFeedback(null);
     const raw =
       offerRates[assignmentId] !== undefined ? offerRates[assignmentId] : String(defaultAmount);
@@ -229,72 +244,92 @@ export const TechnicianDashboard: React.FC = () => {
       setOfferFeedback({ ok: false, text: 'Please enter a valid rate offer of at least Rs. 500.' });
       return;
     }
-    const res = submitTechnicianRateOffer(assignmentId, numericRate, offerNotes[assignmentId]);
-    if (res.error) {
-      setOfferFeedback({ ok: false, text: res.error });
-      return;
+    setOfferActionBusyId(assignmentId);
+    try {
+      const res = await submitTechnicianRateOffer(assignmentId, numericRate, offerNotes[assignmentId]);
+      if (res.error) {
+        setOfferFeedback({ ok: false, text: res.error });
+        return;
+      }
+      setRejectingOfferId(null);
+      setOfferFeedback({
+        ok: true,
+        text: `Rate offer of ${formatPKR(numericRate)} sent for ${requestId}. The customer can now compare, negotiate, or select your offer.`,
+      });
+    } finally {
+      setOfferActionBusyId(null);
     }
-    setRejectingOfferId(null);
-    setOfferFeedback({
-      ok: true,
-      text: `Rate offer of ${formatPKR(numericRate)} sent for ${requestId}. The customer can now compare, negotiate, or select your offer.`,
-    });
   };
 
-  const handleAcceptOffer = (assignmentId: string, requestId: string) => {
+  const handleAcceptOffer = async (assignmentId: string, requestId: string) => {
+    if (offerActionBusyId) return;
     setOfferFeedback(null);
-    const res = respondToJobOffer(assignmentId, 'accepted');
-    if (res.error) {
-      setOfferFeedback({ ok: false, text: res.error });
-      return;
+    setOfferActionBusyId(assignmentId);
+    try {
+      const res = await respondToJobOffer(assignmentId, 'accepted');
+      if (res.error) {
+        setOfferFeedback({ ok: false, text: res.error });
+        return;
+      }
+      setRejectingOfferId(null);
+      setRejectReason('');
+      setOfferFeedback({
+        ok: true,
+        text: `Job ${requestId} accepted and added to your active queue.`,
+      });
+      setActiveTab('active');
+      setJobsSegment('active');
+      setSelectedJobId(requestId);
+    } finally {
+      setOfferActionBusyId(null);
     }
-    setRejectingOfferId(null);
-    setRejectReason('');
-    setOfferFeedback({
-      ok: true,
-      text: `Job ${requestId} accepted and added to your active queue.`,
-    });
-    setActiveTab('active');
-    setJobsSegment('active');
-    setSelectedJobId(requestId);
   };
 
-  const handleConfirmRejectOffer = (assignmentId: string, requestId: string) => {
+  const handleConfirmRejectOffer = async (assignmentId: string, requestId: string) => {
+    if (offerActionBusyId) return;
     setOfferFeedback(null);
-    const res = respondToJobOffer(assignmentId, 'rejected', rejectReason);
-    if (res.error) {
-      setOfferFeedback({ ok: false, text: res.error });
-      return;
+    setOfferActionBusyId(assignmentId);
+    try {
+      const res = await respondToJobOffer(assignmentId, 'rejected', rejectReason);
+      if (res.error) {
+        setOfferFeedback({ ok: false, text: res.error });
+        return;
+      }
+      setRejectingOfferId(null);
+      setRejectReason('');
+      setOfferFeedback({
+        ok: true,
+        text: `Offer for ${requestId} declined and returned to the nearby technician matching queue.`,
+      });
+    } finally {
+      setOfferActionBusyId(null);
     }
-    setRejectingOfferId(null);
-    setRejectReason('');
-    const reassignedNote = res.request?.statusHistory[res.request.statusHistory.length - 1]?.note;
-    setOfferFeedback({
-      ok: true,
-      text: reassignedNote
-        ? `${requestId}: ${reassignedNote}`
-        : `Offer for ${requestId} declined and returned to matching queue.`,
-    });
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (profileSaving) return;
     const rate = Number(profileRate);
     if (Number.isNaN(rate) || rate < 500) {
       setProfileFeedback({ ok: false, text: 'Visit/hourly rate must be at least Rs. 500.' });
       return;
     }
-    const res = updateProfile({
-      fullName: profileName,
-      phone: profilePhone,
-      area: profileArea,
-      hourlyRate: rate,
-      bio: profileBio,
-    });
-    if (res.error) {
-      setProfileFeedback({ ok: false, text: res.error });
-    } else {
-      setProfileFeedback({ ok: true, text: 'Technician profile updated.' });
+    setProfileSaving(true);
+    try {
+      const res = await updateProfile({
+        fullName: profileName,
+        phone: profilePhone,
+        area: profileArea,
+        hourlyRate: rate,
+        bio: profileBio,
+      });
+      if (res.error) {
+        setProfileFeedback({ ok: false, text: res.error });
+      } else {
+        setProfileFeedback({ ok: true, text: 'Technician profile updated.' });
+      }
+    } finally {
+      setProfileSaving(false);
     }
   };
 
@@ -304,7 +339,7 @@ export const TechnicianDashboard: React.FC = () => {
     try {
       const detected = await geo.detectOnce();
       if (!detected) return;
-      updateLocation(detected);
+      void updateLocation(detected);
       const resolved = await reverseGeocodeAddress(detected.lat, detected.lng);
       if (resolved.error) {
         setProfileFeedback({ ok: false, text: resolved.error });
@@ -342,27 +377,33 @@ export const TechnicianDashboard: React.FC = () => {
     }
   };
 
-  const handleSubmitCnicVerification = (e: React.FormEvent) => {
+  const handleSubmitCnicVerification = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cnicSubmitting) return;
     setCnicFeedback(null);
-    const res = submitVerificationRequest({
-      cnicNumber: cnicInput,
-      cnicImage: cnicImageData ?? null,
-      note: cnicNote,
-    });
-    if (res.error) {
-      setCnicFeedback({ ok: false, text: res.error });
-      return;
+    setCnicSubmitting(true);
+    try {
+      const res = await submitVerificationRequest({
+        cnicNumber: cnicInput,
+        cnicImage: cnicImageData ?? null,
+        note: cnicNote,
+      });
+      if (res.error) {
+        setCnicFeedback({ ok: false, text: res.error });
+        return;
+      }
+      setCnicNote('');
+      setCnicFeedback({
+        ok: true,
+        text: 'CNIC verification request sent to the Administrator Console for review.',
+      });
+    } finally {
+      setCnicSubmitting(false);
     }
-    setCnicNote('');
-    setCnicFeedback({
-      ok: true,
-      text: 'CNIC verification request sent to the Administrator Console for review.',
-    });
   };
 
   const handleOpenTechnicianNotification = (item: AppNotification) => {
-    markNotificationRead(item.id);
+    void markNotificationRead(item.id);
 
     if (item.actionRoute === 'tech_profile' || item.eventType === 'verification_status_updated') {
       setActiveTab('profile');
@@ -494,8 +535,9 @@ export const TechnicianDashboard: React.FC = () => {
                     <button
                       key={status}
                       type="button"
-                      onClick={() => handleAvailabilityChange(status)}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold capitalize transition-colors min-h-[42px] inline-flex items-center justify-center text-center ${
+                      disabled={availabilityBusy}
+                      onClick={() => void handleAvailabilityChange(status)}
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold capitalize transition-colors min-h-[42px] inline-flex items-center justify-center text-center disabled:opacity-60 ${
                         active
                           ? 'bg-[#22B14C] text-white shadow-xs'
                           : 'bg-white/5 text-slate-200 hover:bg-white/15'
@@ -634,14 +676,14 @@ export const TechnicianDashboard: React.FC = () => {
               markers={techMapMarkers}
               center={technician.location ? { lat: technician.location.lat, lng: technician.location.lng } : null}
               interactivePinMode
-              onPickLocation={(coords) =>
-                updateLocation({
+              onPickLocation={(coords) => {
+                void updateLocation({
                   lat: coords.lat,
                   lng: coords.lng,
                   updatedAt: new Date().toISOString(),
                   source: 'map_pin',
-                })
-              }
+                });
+              }}
               heightClassName="h-[280px] sm:h-[330px]"
               focusKey={`tech-dash-${technician.id}`}
             />
@@ -1043,8 +1085,9 @@ export const TechnicianDashboard: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleConfirmRejectOffer(assignment.id, request.id)}
-                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
+                            disabled={offerActionBusyId === assignment.id}
+                            onClick={() => void handleConfirmRejectOffer(assignment.id, request.id)}
+                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
                           >
                             Confirm Decline &amp; Reassign
                           </button>
@@ -1055,17 +1098,19 @@ export const TechnicianDashboard: React.FC = () => {
                         <>
                           <button
                             type="button"
+                            disabled={offerActionBusyId === assignment.id}
                             onClick={() =>
-                              handleSendRateOffer(assignment.id, request.id, suggestedDefault)
+                              void handleSendRateOffer(assignment.id, request.id, suggestedDefault)
                             }
-                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#DCFCE7] border-[1.5px] border-[#16803C] text-[#0D3B20] text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
+                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#DCFCE7] disabled:opacity-60 border-[1.5px] border-[#16803C] text-[#0D3B20] text-xs sm:text-sm font-semibold inline-flex items-center justify-center text-center"
                           >
                             Send Revised Offer
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleAcceptOffer(assignment.id, request.id)}
-                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 text-center"
+                            disabled={offerActionBusyId === assignment.id}
+                            onClick={() => void handleAcceptOffer(assignment.id, request.id)}
+                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 text-center"
                           >
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>Accept Customer Rate ({formatPKR(assignment.customerCounterRate)})</span>
@@ -1076,8 +1121,9 @@ export const TechnicianDashboard: React.FC = () => {
                           {assignment.status === 'offered' && request.customerProposedRate && (
                             <button
                               type="button"
-                              onClick={() => handleAcceptOffer(assignment.id, request.id)}
-                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#DCFCE7] border-[1.5px] border-[#16803C] text-[#0D3B20] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 text-center"
+                              disabled={offerActionBusyId === assignment.id}
+                              onClick={() => void handleAcceptOffer(assignment.id, request.id)}
+                              className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#DCFCE7] disabled:opacity-60 border-[1.5px] border-[#16803C] text-[#0D3B20] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 text-center"
                             >
                               <CheckCircle2 className="w-4 h-4 shrink-0 text-[#16803C]" />
                               <span>Accept Budget ({formatPKR(request.customerProposedRate)})</span>
@@ -1085,10 +1131,11 @@ export const TechnicianDashboard: React.FC = () => {
                           )}
                           <button
                             type="button"
+                            disabled={offerActionBusyId === assignment.id}
                             onClick={() =>
-                              handleSendRateOffer(assignment.id, request.id, suggestedDefault)
+                              void handleSendRateOffer(assignment.id, request.id, suggestedDefault)
                             }
-                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 text-center"
+                            className="w-full sm:flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-1.5 text-center"
                           >
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>{hasSentRate ? 'Update Rate Offer' : 'Send Rate Offer'}</span>
@@ -1339,8 +1386,8 @@ export const TechnicianDashboard: React.FC = () => {
             name={technician.fullName}
             imageUrl={technician.profilePicture}
             subtitle="Customers and administrators see your profile photo during verification and active dispatch."
-            onChange={(nextUrl) => {
-              const res = updateProfilePicture(nextUrl);
+            onChange={async (nextUrl) => {
+              const res = await updateProfilePicture(nextUrl);
               if (res.error) {
                 setProfileFeedback({ ok: false, text: res.error });
               } else {
@@ -1353,7 +1400,7 @@ export const TechnicianDashboard: React.FC = () => {
           />
 
           <form
-            onSubmit={handleSaveProfile}
+            onSubmit={(e) => void handleSaveProfile(e)}
             className="fixnow-glass-card rounded-2xl p-6 space-y-4"
           >
             {profileFeedback && (
@@ -1475,16 +1522,17 @@ export const TechnicianDashboard: React.FC = () => {
               <span className="text-xs text-slate-500 text-center sm:text-left">{technician.email}</span>
               <button
                 type="submit"
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs min-h-[44px] inline-flex items-center justify-center text-center"
+                disabled={profileSaving}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs min-h-[44px] inline-flex items-center justify-center text-center"
               >
-                Save Profile
+                {profileSaving ? 'Saving...' : 'Save Profile'}
               </button>
             </div>
           </form>
 
           {/* CNIC Identity Security & Admin Verification Request */}
           <form
-            onSubmit={handleSubmitCnicVerification}
+            onSubmit={(e) => void handleSubmitCnicVerification(e)}
             className="fixnow-glass-card rounded-2xl p-6 space-y-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1608,12 +1656,42 @@ export const TechnicianDashboard: React.FC = () => {
               </p>
               <button
                 type="submit"
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs sm:text-sm font-bold shadow-xs min-h-[44px] inline-flex items-center justify-center text-center shrink-0 transition-colors"
+                disabled={cnicSubmitting}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs min-h-[44px] inline-flex items-center justify-center text-center shrink-0 transition-colors"
               >
-                Submit Verification Request to Admin
+                {cnicSubmitting ? 'Submitting...' : 'Submit Verification Request to Admin'}
               </button>
             </div>
           </form>
+
+          <div className="fixnow-glass-card rounded-2xl p-6">
+            <PasswordUpdateCard />
+          </div>
+
+          {migrationInspection?.hasLegacyData && (
+            <div className="fixnow-mint-glass rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/80 text-[#16803C] flex items-center justify-center shrink-0">
+                  <Database className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-sm font-bold text-[#0D3B20]">
+                    Saved Browser Data Detected
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Sync eligible legacy records for {technician.email} into Appwrite Cloud.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMigrationOpen(true)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold min-h-[42px] shrink-0"
+              >
+                Review &amp; Sync Data
+              </button>
+            </div>
+          )}
         </div>
       )}
 

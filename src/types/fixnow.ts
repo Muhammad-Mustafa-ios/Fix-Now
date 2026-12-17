@@ -53,7 +53,6 @@ export interface User {
   fullName: string;
   email: string;
   phone: string;
-  password: string; // Stored locally in browser storage
   area: string;
   profilePicture?: string;
   location?: GeoLocation;
@@ -307,7 +306,7 @@ export interface AppNotification {
   createdAt: string;
 }
 
-export type PushPlatform = 'web' | 'android_fcm';
+export type PushPlatform = 'web' | 'mobile_web';
 export type PushPermissionStatus = 'default' | 'granted' | 'denied' | 'unsupported';
 
 export interface PushDeviceTokenRecord {

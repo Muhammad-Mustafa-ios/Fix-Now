@@ -209,6 +209,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
   const [newAddrCity, setNewAddrCity] = useState('Lahore');
   const [newAddrCustomCity, setNewAddrCustomCity] = useState('');
   const [newAddrError, setNewAddrError] = useState<string | null>(null);
+  const [savingAddress, setSavingAddress] = useState(false);
 
   const [techModalOpen, setTechModalOpen] = useState(false);
   const [matchingMode, setMatchingMode] = useState<'broadcast' | 'preferred'>(
@@ -281,8 +282,9 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
     setAddressModalOpen(true);
   };
 
-  const handleSaveNewAddress = (e: React.FormEvent) => {
+  const handleSaveNewAddress = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingAddress) return;
     setNewAddrError(null);
     const effectiveCity =
       newAddrCity === 'Other' ? newAddrCustomCity.trim() : newAddrCity.trim();
@@ -299,25 +301,30 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
       return;
     }
 
-    const res = saveCustomerAddress({
-      label: newAddrLabel,
-      houseOrApartment: newAddrHouse.trim(),
-      streetAndArea: newAddrStreet.trim(),
-      city: effectiveCity,
-      location: activeAddress?.location ?? customer.location,
-      makePrimary: savedAddresses.length === 0,
-    });
+    setSavingAddress(true);
+    try {
+      const res = await saveCustomerAddress({
+        label: newAddrLabel,
+        houseOrApartment: newAddrHouse.trim(),
+        streetAndArea: newAddrStreet.trim(),
+        city: effectiveCity,
+        location: activeAddress?.location ?? customer.location,
+        makePrimary: savedAddresses.length === 0,
+      });
 
-    if (res.error) {
-      setNewAddrError(res.error);
-      return;
-    }
-    if (res.address) {
-      setSelectedAddressId(res.address.id);
-      setNewAddrHouse('');
-      setNewAddrStreet('');
-      setNewAddrCustomCity('');
-      setAddressModalOpen(false);
+      if (res.error) {
+        setNewAddrError(res.error);
+        return;
+      }
+      if (res.address) {
+        setSelectedAddressId(res.address.id);
+        setNewAddrHouse('');
+        setNewAddrStreet('');
+        setNewAddrCustomCity('');
+        setAddressModalOpen(false);
+      }
+    } finally {
+      setSavingAddress(false);
     }
   };
 
@@ -1038,9 +1045,10 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
 
                   <button
                     type="submit"
-                    className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-semibold transition-colors"
+                    disabled={savingAddress}
+                    className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-semibold transition-colors"
                   >
-                    Save &amp; Use Address
+                    {savingAddress ? 'Saving Address...' : 'Save & Use Address'}
                   </button>
                 </form>
               )}

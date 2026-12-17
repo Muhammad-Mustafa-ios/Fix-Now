@@ -1,28 +1,35 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Channel, type RealtimeSubscription } from 'appwrite';
 import { HOME_SERVICE_CATEGORIES } from '../data/servicesCatalog';
+import { APPWRITE_IDS, getAccount, getRealtime, isAppwriteConfigured } from '../lib/appwrite';
 import { matchTechniciansViaCppEngine } from '../services/dsaClient';
-import { subscribeUserNotifications } from '../services/firebaseRealtime';
+import { subscribeUserNotifications } from '../services/appwriteRealtime';
+import {
+  inspectLegacyLocalStorageForUser,
+  LocalStorageMigrationInspection,
+} from '../services/localStorageMigration';
 import {
   detectPushEnvironment,
-  getSavedDevicePushRecord,
+  fetchSavedDevicePushRecord,
   PushEnvironmentInfo,
   requestAndRegisterPushDevice,
   unregisterPushDevice,
 } from '../services/pushNotifications';
 import {
+  appwriteRepository,
   CreateServiceRequestInput,
+  fetchPublicHasAdminAccount,
+  fetchWorkspaceSnapshot,
   FixNowDatabaseState,
-  REALTIME_CHANNEL_NAME,
+  getEmptyDatabaseState,
   RegisterAdminInput,
   RegisterCustomerInput,
   RegisterTechnicianInput,
-  STORAGE_KEY,
   SubmitEstimateInput,
   SubmitReviewInput,
-  storageRepository,
-} from '../services/storageRepository';
+} from '../services/appwriteRepository';
 import {
-  AdminActionRecord,
+  AdminUser,
   AppNotification,
   AppUser,
   AvailabilityStatus,
@@ -32,7 +39,6 @@ import {
   JobAssignment,
   PushDeviceTokenRecord,
   ServiceRequest,
-  ServiceReview,
   Technician,
   UserRole,
 } from '../types/fixnow';
@@ -43,12 +49,38 @@ interface AuthContextValue {
   hasAdminAccount: boolean;
   userNotifications: AppNotification[];
   unreadCount: number;
-  refreshState: () => void;
-  login: (email: string, password: string, expectedRole?: UserRole) => { user?: AppUser; error?: string };
-  logout: () => void;
-  registerCustomer: (input: RegisterCustomerInput) => { user?: AppUser; error?: string };
-  registerTechnician: (input: RegisterTechnicianInput) => { user?: AppUser; error?: string };
-  registerAdmin: (input: RegisterAdminInput) => { user?: AppUser; error?: string };
+  authLoading: boolean;
+  appwriteConfigured: boolean;
+  passwordRecoveryMode: boolean;
+  clearPasswordRecoveryMode: () => void;
+  emailVerificationNotice: { ok: boolean; text: string } | null;
+  dismissEmailVerificationNotice: () => void;
+  migrationInspection: LocalStorageMigrationInspection | null;
+  migrationOpen: boolean;
+  setMigrationOpen: (open: boolean) => void;
+  refreshMigrationInspection: () => Promise<void>;
+  refreshState: () => Promise<void>;
+  login: (
+    email: string,
+    password: string,
+    expectedRole?: UserRole
+  ) => Promise<{ user?: AppUser; error?: string; needsEmailVerification?: boolean }>;
+  logout: () => Promise<void>;
+  resendVerificationEmail: (email: string) => Promise<{ ok?: boolean; error?: string }>;
+  sendPasswordReset: (email: string) => Promise<{ ok?: boolean; error?: string }>;
+  updatePassword: (
+    newPassword: string,
+    oldPassword?: string
+  ) => Promise<{ ok?: boolean; error?: string }>;
+  registerCustomer: (
+    input: RegisterCustomerInput
+  ) => Promise<{ user?: Customer; needsEmailVerification?: boolean; error?: string }>;
+  registerTechnician: (
+    input: RegisterTechnicianInput
+  ) => Promise<{ user?: Technician; needsEmailVerification?: boolean; error?: string }>;
+  registerAdmin: (
+    input: RegisterAdminInput
+  ) => Promise<{ user?: AdminUser; needsEmailVerification?: boolean; error?: string }>;
   updateProfile: (updates: {
     fullName: string;
     phone: string;
@@ -59,8 +91,8 @@ interface AuthContextValue {
     cnicNumber?: string;
     cnicImage?: string | null;
     profilePicture?: string | null;
-  }) => { user?: AppUser; error?: string };
-  updateProfilePicture: (profilePicture: string | null) => { user?: AppUser; error?: string };
+  }) => Promise<{ user?: AppUser; error?: string }>;
+  updateProfilePicture: (profilePicture: string | null) => Promise<{ user?: AppUser; error?: string }>;
   saveCustomerAddress: (payload: {
     id?: string;
     label: string;
@@ -70,14 +102,16 @@ interface AuthContextValue {
     instructions?: string;
     location?: GeoLocation;
     makePrimary?: boolean;
-  }) => { customer?: Customer; address?: CustomerAddress; error?: string };
+  }) => Promise<{ customer?: Customer; address?: CustomerAddress; error?: string }>;
   submitVerificationRequest: (payload: {
     cnicNumber: string;
     cnicImage?: string | null;
     note?: string;
-  }) => { technician?: Technician; error?: string };
-  setTechnicianAvailability: (availability: AvailabilityStatus) => { technician?: Technician; error?: string };
-  updateLocation: (location: GeoLocation) => { user?: AppUser; error?: string };
+  }) => Promise<{ technician?: Technician; error?: string }>;
+  setTechnicianAvailability: (
+    availability: AvailabilityStatus
+  ) => Promise<{ technician?: Technician; error?: string }>;
+  updateLocation: (location: GeoLocation) => Promise<{ user?: AppUser; error?: string }>;
   createServiceRequest: (
     input: Omit<CreateServiceRequestInput, 'customerId'>
   ) => Promise<{ request?: ServiceRequest; error?: string }>;
@@ -85,54 +119,53 @@ interface AuthContextValue {
     requestId: string,
     decision: 'approved' | 'rejected',
     note?: string
-  ) => { request?: ServiceRequest; error?: string };
-  cancelServiceRequest: (requestId: string) => { request?: ServiceRequest; error?: string };
+  ) => Promise<{ request?: ServiceRequest; error?: string }>;
+  cancelServiceRequest: (requestId: string) => Promise<{ request?: ServiceRequest; error?: string }>;
   submitServiceReview: (
     input: Omit<SubmitReviewInput, 'customerId'>
-  ) => { review?: ServiceReview; request?: ServiceRequest; technician?: Technician; error?: string };
+  ) => Promise<{ ok?: boolean; error?: string }>;
   submitTechnicianRateOffer: (
     assignmentId: string,
     offeredRate: number,
     note?: string
-  ) => { assignment?: JobAssignment; request?: ServiceRequest; error?: string };
+  ) => Promise<{ assignment?: JobAssignment; error?: string }>;
   counterOfferTechnicianRate: (
     requestId: string,
     assignmentId: string,
     counterRate: number,
     note?: string
-  ) => { assignment?: JobAssignment; request?: ServiceRequest; error?: string };
+  ) => Promise<{ assignment?: JobAssignment; error?: string }>;
   selectTechnicianOffer: (
     requestId: string,
     assignmentId: string
-  ) => { assignment?: JobAssignment; request?: ServiceRequest; error?: string };
+  ) => Promise<{ ok?: boolean; error?: string }>;
   respondToJobOffer: (
     assignmentId: string,
     decision: 'accepted' | 'rejected',
     rejectionReason?: string
-  ) => { assignment?: JobAssignment; request?: ServiceRequest; error?: string };
+  ) => Promise<{ ok?: boolean; error?: string }>;
   submitJobEstimate: (
     input: Omit<SubmitEstimateInput, 'technicianId'>
-  ) => { request?: ServiceRequest; error?: string };
+  ) => Promise<{ request?: ServiceRequest; error?: string }>;
   updateJobProgress: (
     requestId: string,
     nextStatus: 'travelling' | 'arrived' | 'in_progress' | 'completed'
-  ) => { request?: ServiceRequest; error?: string };
+  ) => Promise<{ ok?: boolean; error?: string }>;
   performAdminTechnicianAction: (
     technicianId: string,
     actionType: 'verify_technician' | 'reject_technician' | 'suspend_technician' | 'reactivate_technician',
     reason?: string
-  ) => { technician?: Technician; action?: AdminActionRecord; error?: string };
-  undoLastAdminAction: () => {
-    undoneAction?: AdminActionRecord;
-    technician?: Technician;
+  ) => Promise<{ ok?: boolean; error?: string }>;
+  undoLastAdminAction: () => Promise<{
+    targetName?: string;
+    restoredState?: string;
     error?: string;
-  };
-  markNotificationRead: (id: string) => void;
-  markAllNotificationsRead: () => void;
-  deleteNotification: (id: string) => void;
-  emitApproachingAlert: (requestId: string, distanceMeters: number) => void;
-  checkAppointmentReminders: () => void;
-  reportBookingProblem: (requestId: string, reason: string) => { ok?: boolean; error?: string };
+  }>;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  deleteNotification: (id: string) => Promise<void>;
+  emitApproachingAlert: (requestId: string, distanceMeters: number) => Promise<void>;
+  reportBookingProblem: (requestId: string, reason: string) => Promise<{ ok?: boolean; error?: string }>;
   pushEnv: PushEnvironmentInfo;
   pushTokenRecord: PushDeviceTokenRecord | null;
   pushPermissionBusy: boolean;
@@ -143,50 +176,170 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [dbState, setDbState] = useState<FixNowDatabaseState>(() => storageRepository.getSnapshot());
+  const [dbState, setDbState] = useState<FixNowDatabaseState>(() => getEmptyDatabaseState());
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(isAppwriteConfigured);
+  const [hasAdminAccount, setHasAdminAccount] = useState<boolean>(false);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(false);
+  const [passwordRecoveryParams, setPasswordRecoveryParams] = useState<{
+    userId: string;
+    secret: string;
+  } | null>(null);
+  const [emailVerificationNotice, setEmailVerificationNotice] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [migrationInspection, setMigrationInspection] =
+    useState<LocalStorageMigrationInspection | null>(null);
+  const [migrationOpen, setMigrationOpen] = useState<boolean>(false);
   const [pushEnv, setPushEnv] = useState<PushEnvironmentInfo>(() => detectPushEnvironment());
   const [pushTokenRecord, setPushTokenRecord] = useState<PushDeviceTokenRecord | null>(null);
   const [pushPermissionBusy, setPushPermissionBusy] = useState(false);
 
-  const refreshState = useCallback(() => {
-    setDbState(storageRepository.getSnapshot());
-  }, []);
+  const authUserIdRef = useRef<string | null>(null);
+  authUserIdRef.current = authUserId;
+  const migrationPromptedUserRef = useRef<string | null>(null);
+  const reminderCheckedUserRef = useRef<string | null>(null);
+  const refreshTimerRef = useRef<number | null>(null);
 
-  // Real-time synchronization across browser tabs/windows
-  useEffect(() => {
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY || event.key === null) {
-        refreshState();
-      }
-    };
-
-    window.addEventListener('storage', handleStorage);
-
-    let channel: BroadcastChannel | null = null;
-    try {
-      if (typeof BroadcastChannel !== 'undefined') {
-        channel = new BroadcastChannel(REALTIME_CHANNEL_NAME);
-        channel.onmessage = () => {
-          refreshState();
-        };
-      }
-    } catch {
-      // Ignore if BroadcastChannel is unavailable
+  const loadWorkspaceForUser = useCallback(async (userId: string | null) => {
+    if (!isAppwriteConfigured) {
+      setDbState(getEmptyDatabaseState());
+      return;
     }
 
-    return () => {
-      window.removeEventListener('storage', handleStorage);
-      if (channel) {
-        channel.close();
+    if (!userId) {
+      setDbState(getEmptyDatabaseState());
+      const adminFlag = await fetchPublicHasAdminAccount();
+      setHasAdminAccount(adminFlag);
+      return;
+    }
+
+    const snapshot = await fetchWorkspaceSnapshot(userId);
+    setDbState(snapshot);
+    const hasAdmin =
+      snapshot.users.some((u) => u.role === 'admin') || (await fetchPublicHasAdminAccount());
+    setHasAdminAccount(hasAdmin);
+  }, []);
+
+  const refreshState = useCallback(async () => {
+    await loadWorkspaceForUser(authUserIdRef.current);
+  }, [loadWorkspaceForUser]);
+
+  const scheduleDebouncedRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void loadWorkspaceForUser(authUserIdRef.current);
+    }, 220);
+  }, [loadWorkspaceForUser]);
+
+  // Restore Appwrite Cloud session + handle email verification & password recovery callbacks
+  useEffect(() => {
+    if (!isAppwriteConfigured) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    const bootstrapSession = async () => {
+      try {
+        if (typeof window !== 'undefined' && window.location.search) {
+          const params = new URLSearchParams(window.location.search);
+          const flow = params.get('authFlow');
+          const urlUserId = params.get('userId');
+          const urlSecret = params.get('secret');
+
+          if (flow === 'verify' && urlUserId && urlSecret) {
+            const verifyRes = await appwriteRepository.completeEmailVerification(
+              urlUserId,
+              urlSecret
+            );
+            if (active) {
+              setEmailVerificationNotice(
+                verifyRes.ok
+                  ? { ok: true, text: 'Your email address has been verified. Welcome to FixNow.' }
+                  : {
+                      ok: false,
+                      text: verifyRes.error || 'Could not verify email link. Please request a new one.',
+                    }
+              );
+            }
+            window.history.replaceState({}, document.title, window.location.pathname);
+          } else if (flow === 'recovery' && urlUserId && urlSecret) {
+            if (active) {
+              setPasswordRecoveryParams({ userId: urlUserId, secret: urlSecret });
+              setPasswordRecoveryMode(true);
+            }
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }
+        }
+
+        const account = getAccount();
+        const [authUser, adminFlag] = await Promise.all([
+          account.get().catch(() => null),
+          fetchPublicHasAdminAccount(),
+        ]);
+        if (!active) return;
+        setHasAdminAccount(adminFlag);
+        const uid = authUser?.$id ?? null;
+        setAuthUserId(uid);
+        authUserIdRef.current = uid;
+        if (uid) {
+          await loadWorkspaceForUser(uid);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
       }
     };
-  }, [refreshState]);
+
+    void bootstrapSession();
+
+    return () => {
+      active = false;
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+    };
+  }, [loadWorkspaceForUser]);
 
   const currentUser = dbState.activeUserId
     ? dbState.users.find((u) => u.id === dbState.activeUserId) ?? null
     : null;
 
-  const hasAdminAccount = dbState.users.some((u) => u.role === 'admin');
+  // Inspect legacy localStorage for matched user once signed in
+  const refreshMigrationInspection = useCallback(async () => {
+    if (!currentUser) {
+      setMigrationInspection(null);
+      return;
+    }
+    const inspection = await inspectLegacyLocalStorageForUser(currentUser);
+    setMigrationInspection(inspection);
+    const hasEligible =
+      inspection.eligibleCounts.addresses +
+        inspection.eligibleCounts.requests +
+        inspection.eligibleCounts.notifications +
+        inspection.eligibleCounts.favorites +
+        (inspection.eligibleCounts.hasProfileUpdates ? 1 : 0) >
+      0;
+
+    if (
+      hasEligible &&
+      !inspection.alreadyMigratedForAccount &&
+      migrationPromptedUserRef.current !== currentUser.id
+    ) {
+      migrationPromptedUserRef.current = currentUser.id;
+      setMigrationOpen(true);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void refreshMigrationInspection();
+  }, [currentUser?.id, refreshMigrationInspection]);
 
   // Strict role- and user-isolated notification filtering
   const userNotifications = currentUser
@@ -199,84 +352,188 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const unreadCount = userNotifications.filter((n) => !n.read).length;
 
-  // Real-time RTDB / server notification subscription + push token hydration + technician reminders
+  // Real-time Appwrite subscriptions (notifications + TablesDB workspace tables + push token hydration)
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUser || !isAppwriteConfigured) {
       setPushTokenRecord(null);
       setPushEnv(detectPushEnvironment());
       return;
     }
 
     setPushEnv(detectPushEnvironment());
-    setPushTokenRecord(getSavedDevicePushRecord(currentUser.id));
+    void fetchSavedDevicePushRecord(currentUser.id).then((rec) => {
+      setPushTokenRecord(rec);
+    });
 
-    if (currentUser.role === 'technician') {
-      const reminders = storageRepository.checkAndEmitAppointmentReminders(currentUser.id);
-      if (reminders.length > 0) {
-        refreshState();
-      }
+    if (
+      currentUser.role === 'technician' &&
+      reminderCheckedUserRef.current !== currentUser.id
+    ) {
+      reminderCheckedUserRef.current = currentUser.id;
+      void appwriteRepository
+        .checkAndEmitAppointmentReminders(currentUser.id, dbState.requests)
+        .then(() => scheduleDebouncedRefresh());
     }
 
-    const unsubscribe = subscribeUserNotifications({
+    const unsubNotifs = subscribeUserNotifications({
       userId: currentUser.id,
       onUpdate: (items) => {
-        const merged = storageRepository.mergeExternalNotifications(currentUser.id, items);
-        if (merged) {
-          refreshState();
-        }
+        setDbState((prev) => {
+          const others = prev.notifications.filter((n) => n.userId !== currentUser.id);
+          return {
+            ...prev,
+            notifications: [...items, ...others],
+          };
+        });
       },
     });
 
+    let workspaceSub: RealtimeSubscription | null = null;
+    let disposed = false;
+
+    try {
+      const realtime = getRealtime();
+      const dbId = APPWRITE_IDS.databaseId;
+      const watchedTables = [
+        APPWRITE_IDS.tables.serviceRequests,
+        APPWRITE_IDS.tables.jobAssignments,
+        APPWRITE_IDS.tables.technicianProfiles,
+        APPWRITE_IDS.tables.serviceReviews,
+        APPWRITE_IDS.tables.adminActions,
+      ];
+      const channels = watchedTables.map((tableId) =>
+        Channel.tablesdb(dbId).table(tableId).row()
+      );
+      void realtime
+        .subscribe(channels, () => {
+          scheduleDebouncedRefresh();
+        })
+        .then((sub) => {
+          if (disposed) {
+            void sub.unsubscribe();
+          } else {
+            workspaceSub = sub;
+          }
+        })
+        .catch(() => undefined);
+    } catch {
+      // Realtime unavailable in offline/node context
+    }
+
     return () => {
-      unsubscribe();
+      disposed = true;
+      unsubNotifs();
+      if (workspaceSub) {
+        void workspaceSub.unsubscribe().catch(() => undefined);
+      }
     };
-  }, [currentUser?.id, currentUser?.role, refreshState]);
+  }, [currentUser?.id, currentUser?.role, scheduleDebouncedRefresh]);
+
+  const clearPasswordRecoveryMode = useCallback(() => {
+    setPasswordRecoveryMode(false);
+    setPasswordRecoveryParams(null);
+  }, []);
+
+  const dismissEmailVerificationNotice = useCallback(() => {
+    setEmailVerificationNotice(null);
+  }, []);
 
   const login = useCallback(
-    (email: string, password: string, expectedRole?: UserRole) => {
-      const result = storageRepository.login(email, password, expectedRole);
+    async (email: string, password: string, expectedRole?: UserRole) => {
+      const result = await appwriteRepository.login(email, password, expectedRole);
       if (result.user) {
-        refreshState();
+        setAuthUserId(result.user.id);
+        authUserIdRef.current = result.user.id;
+        await loadWorkspaceForUser(result.user.id);
       }
       return result;
     },
-    [refreshState]
+    [loadWorkspaceForUser]
   );
 
-  const logout = useCallback(() => {
-    storageRepository.logout();
-    refreshState();
-  }, [refreshState]);
+  const logout = useCallback(async () => {
+    await appwriteRepository.logout();
+    migrationPromptedUserRef.current = null;
+    reminderCheckedUserRef.current = null;
+    setMigrationInspection(null);
+    setMigrationOpen(false);
+    setAuthUserId(null);
+    authUserIdRef.current = null;
+    setPasswordRecoveryMode(false);
+    setPasswordRecoveryParams(null);
+    setDbState(getEmptyDatabaseState());
+    const adminFlag = await fetchPublicHasAdminAccount();
+    setHasAdminAccount(adminFlag);
+  }, []);
+
+  const resendVerificationEmail = useCallback(async (email: string) => {
+    return appwriteRepository.resendVerificationEmail(email);
+  }, []);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    return appwriteRepository.sendPasswordReset(email);
+  }, []);
+
+  const updatePassword = useCallback(
+    async (newPassword: string, oldPassword?: string) => {
+      const res = passwordRecoveryParams
+        ? await appwriteRepository.completePasswordRecovery(
+            passwordRecoveryParams.userId,
+            passwordRecoveryParams.secret,
+            newPassword
+          )
+        : await appwriteRepository.updatePassword(newPassword, oldPassword);
+
+      if (res.ok) {
+        setPasswordRecoveryMode(false);
+        setPasswordRecoveryParams(null);
+      }
+      return res;
+    },
+    [passwordRecoveryParams]
+  );
 
   const registerCustomer = useCallback(
-    (input: RegisterCustomerInput) => {
-      const result = storageRepository.registerCustomer(input);
-      if (result.user) refreshState();
+    async (input: RegisterCustomerInput) => {
+      const result = await appwriteRepository.registerCustomer(input);
+      if (result.user) {
+        setAuthUserId(result.user.id);
+        authUserIdRef.current = result.user.id;
+        await loadWorkspaceForUser(result.user.id);
+      }
       return result;
     },
-    [refreshState]
+    [loadWorkspaceForUser]
   );
 
   const registerTechnician = useCallback(
-    (input: RegisterTechnicianInput) => {
-      const result = storageRepository.registerTechnician(input);
-      if (result.user) refreshState();
+    async (input: RegisterTechnicianInput) => {
+      const result = await appwriteRepository.registerTechnician(input);
+      if (result.user) {
+        setAuthUserId(result.user.id);
+        authUserIdRef.current = result.user.id;
+        await loadWorkspaceForUser(result.user.id);
+      }
       return result;
     },
-    [refreshState]
+    [loadWorkspaceForUser]
   );
 
   const registerAdmin = useCallback(
-    (input: RegisterAdminInput) => {
-      const result = storageRepository.registerAdmin(input);
-      if (result.user) refreshState();
+    async (input: RegisterAdminInput) => {
+      const result = await appwriteRepository.registerAdmin(input);
+      if (result.user) {
+        setAuthUserId(result.user.id);
+        authUserIdRef.current = result.user.id;
+        await loadWorkspaceForUser(result.user.id);
+      }
       return result;
     },
-    [refreshState]
+    [loadWorkspaceForUser]
   );
 
   const updateProfile = useCallback(
-    (updates: {
+    async (updates: {
       fullName: string;
       phone: string;
       area: string;
@@ -288,25 +545,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       profilePicture?: string | null;
     }) => {
       if (!currentUser) return { error: 'No active session.' };
-      const res = storageRepository.updateUserProfile(currentUser.id, updates);
-      if (res.user) refreshState();
+      const res = await appwriteRepository.updateUserProfile(currentUser.id, currentUser, updates);
+      if (res.user) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const updateProfilePicture = useCallback(
-    (profilePicture: string | null) => {
+    async (profilePicture: string | null) => {
       if (!currentUser) return { error: 'No active session.' };
-      const res = storageRepository.updateUserProfilePicture(currentUser.id, profilePicture);
-      if (res.user) refreshState();
+      const res = await appwriteRepository.updateUserProfilePicture(currentUser.id, profilePicture);
+      if (res.user) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const saveCustomerAddress = useCallback(
-    (payload: {
+    async (payload: {
       id?: string;
       label: string;
       houseOrApartment: string;
@@ -319,44 +576,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!currentUser || currentUser.role !== 'customer') {
         return { error: 'Customer session required.' };
       }
-      const res = storageRepository.saveCustomerAddress(currentUser.id, payload);
-      if (res.customer) refreshState();
+      const res = await appwriteRepository.saveCustomerAddress(currentUser, payload);
+      if (res.customer) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const submitVerificationRequest = useCallback(
-    (payload: { cnicNumber: string; cnicImage?: string | null; note?: string }) => {
+    async (payload: { cnicNumber: string; cnicImage?: string | null; note?: string }) => {
       if (!currentUser || currentUser.role !== 'technician') {
         return { error: 'Technician account required.' };
       }
-      const res = storageRepository.submitTechnicianVerificationRequest(currentUser.id, payload);
-      if (res.technician) refreshState();
+      const res = await appwriteRepository.submitTechnicianVerificationRequest(currentUser, payload);
+      if (res.technician) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const setTechnicianAvailability = useCallback(
-    (availability: AvailabilityStatus) => {
+    async (availability: AvailabilityStatus) => {
       if (!currentUser || currentUser.role !== 'technician') {
         return { error: 'Technician account required.' };
       }
-      const res = storageRepository.updateTechnicianAvailability(currentUser.id, availability);
-      if (res.technician) refreshState();
+      const res = await appwriteRepository.updateTechnicianAvailability(currentUser, availability);
+      if (res.technician) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const updateLocation = useCallback(
-    (location: GeoLocation) => {
+    async (location: GeoLocation) => {
       if (!currentUser) {
         return { error: 'No active session.' };
       }
-      const res = storageRepository.updateUserLocation(currentUser.id, location);
-      if (res.user) refreshState();
+      const res = await appwriteRepository.updateUserLocation(currentUser.id, location);
+      if (res.user) await refreshState();
       return res;
     },
     [currentUser, refreshState]
@@ -389,154 +646,176 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      const res = storageRepository.createServiceRequest({
-        ...input,
-        customerId: currentUser.id,
-        precomputedCandidates,
-        matchedBy,
-      });
-      if (res.request) refreshState();
+      const res = await appwriteRepository.createServiceRequest(
+        {
+          ...input,
+          customerId: currentUser.id,
+          precomputedCandidates,
+          matchedBy,
+        },
+        dbState.users,
+        dbState.requests
+      );
+      if (res.request) await refreshState();
       return res;
     },
-    [currentUser, dbState.users, refreshState]
+    [currentUser, dbState.requests, dbState.users, refreshState]
   );
 
   const respondToEstimate = useCallback(
-    (requestId: string, decision: 'approved' | 'rejected', note?: string) => {
+    async (requestId: string, decision: 'approved' | 'rejected', note?: string) => {
       if (!currentUser || currentUser.role !== 'customer') {
         return { error: 'Customer session required.' };
       }
-      const res = storageRepository.respondToEstimate(requestId, currentUser.id, decision, note);
-      if (res.request) refreshState();
+      const req = dbState.requests.find((r) => r.id === requestId);
+      if (!req) return { error: 'Service request not found.' };
+      const res = await appwriteRepository.respondToEstimate(req, currentUser.id, decision, note);
+      if (res.request) await refreshState();
       return res;
     },
-    [currentUser, refreshState]
+    [currentUser, dbState.requests, refreshState]
   );
 
   const cancelServiceRequest = useCallback(
-    (requestId: string) => {
+    async (requestId: string) => {
       if (!currentUser || currentUser.role !== 'customer') {
         return { error: 'Customer session required.' };
       }
-      const res = storageRepository.cancelServiceRequest(requestId, currentUser.id);
-      if (res.request) refreshState();
+      const req = dbState.requests.find((r) => r.id === requestId);
+      if (!req) return { error: 'Service request not found.' };
+      const res = await appwriteRepository.cancelServiceRequest(req, currentUser.id);
+      if (res.request) await refreshState();
       return res;
     },
-    [currentUser, refreshState]
+    [currentUser, dbState.requests, refreshState]
   );
 
   const submitServiceReview = useCallback(
-    (input: Omit<SubmitReviewInput, 'customerId'>) => {
+    async (input: Omit<SubmitReviewInput, 'customerId'>) => {
       if (!currentUser || currentUser.role !== 'customer') {
         return { error: 'Customer session required.' };
       }
-      const res = storageRepository.submitServiceReview({
+      const res = await appwriteRepository.submitServiceReview({
         ...input,
         customerId: currentUser.id,
       });
-      if (res.review || res.request) refreshState();
+      if (res.ok) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const submitTechnicianRateOffer = useCallback(
-    (assignmentId: string, offeredRate: number, note?: string) => {
+    async (assignmentId: string, offeredRate: number, note?: string) => {
       if (!currentUser || currentUser.role !== 'technician') {
         return { error: 'Technician session required.' };
       }
-      const res = storageRepository.submitTechnicianRateOffer(
-        assignmentId,
-        currentUser.id,
+      const asn = dbState.assignments.find(
+        (a) => a.id === assignmentId && a.technicianId === currentUser.id
+      );
+      if (!asn) return { error: 'Job offer record not found.' };
+      const req = dbState.requests.find((r) => r.id === asn.requestId);
+      if (!req) return { error: 'Associated service request not found.' };
+      const res = await appwriteRepository.submitTechnicianRateOffer(
+        asn,
+        req,
+        currentUser,
         offeredRate,
         note
       );
-      if (res.assignment || res.request) refreshState();
+      if (res.assignment) await refreshState();
       return res;
     },
-    [currentUser, refreshState]
+    [currentUser, dbState.assignments, dbState.requests, refreshState]
   );
 
   const counterOfferTechnicianRate = useCallback(
-    (requestId: string, assignmentId: string, counterRate: number, note?: string) => {
+    async (requestId: string, assignmentId: string, counterRate: number, note?: string) => {
       if (!currentUser || currentUser.role !== 'customer') {
         return { error: 'Customer session required.' };
       }
-      const res = storageRepository.counterOfferTechnicianRate(
-        requestId,
+      const req = dbState.requests.find((r) => r.id === requestId);
+      const asn = dbState.assignments.find(
+        (a) => a.id === assignmentId && a.requestId === requestId
+      );
+      if (!req || !asn) return { error: 'Service request or quotation not found.' };
+      const res = await appwriteRepository.counterOfferTechnicianRate(
+        req,
+        asn,
         currentUser.id,
-        assignmentId,
         counterRate,
         note
       );
-      if (res.assignment || res.request) refreshState();
+      if (res.assignment) await refreshState();
       return res;
     },
-    [currentUser, refreshState]
+    [currentUser, dbState.assignments, dbState.requests, refreshState]
   );
 
   const selectTechnicianOffer = useCallback(
-    (requestId: string, assignmentId: string) => {
+    async (requestId: string, assignmentId: string) => {
       if (!currentUser || currentUser.role !== 'customer') {
         return { error: 'Customer session required.' };
       }
-      const res = storageRepository.selectTechnicianOffer(
-        requestId,
-        currentUser.id,
-        assignmentId
-      );
-      if (res.assignment || res.request) refreshState();
+      const res = await appwriteRepository.selectTechnicianOffer(requestId, assignmentId);
+      if (res.ok) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const respondToJobOffer = useCallback(
-    (assignmentId: string, decision: 'accepted' | 'rejected', rejectionReason?: string) => {
+    async (assignmentId: string, decision: 'accepted' | 'rejected', rejectionReason?: string) => {
       if (!currentUser || currentUser.role !== 'technician') {
         return { error: 'Technician session required.' };
       }
-      const res = storageRepository.respondToJobOffer(
+      const res = await appwriteRepository.respondToJobOffer(
         assignmentId,
-        currentUser.id,
         decision,
         rejectionReason
       );
-      if (res.assignment || res.request) refreshState();
+      if (res.ok) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
   const submitJobEstimate = useCallback(
-    (input: Omit<SubmitEstimateInput, 'technicianId'>) => {
+    async (input: Omit<SubmitEstimateInput, 'technicianId'>) => {
       if (!currentUser || currentUser.role !== 'technician') {
         return { error: 'Technician session required.' };
       }
-      const res = storageRepository.submitJobEstimate({
-        ...input,
-        technicianId: currentUser.id,
-      });
-      if (res.request) refreshState();
+      const req = dbState.requests.find((r) => r.id === input.requestId);
+      if (!req) return { error: 'Assigned job not found.' };
+      const res = await appwriteRepository.submitJobEstimate(
+        {
+          ...input,
+          technicianId: currentUser.id,
+        },
+        req
+      );
+      if (res.request) await refreshState();
       return res;
     },
-    [currentUser, refreshState]
+    [currentUser, dbState.requests, refreshState]
   );
 
   const updateJobProgress = useCallback(
-    (requestId: string, nextStatus: 'travelling' | 'arrived' | 'in_progress' | 'completed') => {
+    async (requestId: string, nextStatus: 'travelling' | 'arrived' | 'in_progress' | 'completed') => {
       if (!currentUser || currentUser.role !== 'technician') {
         return { error: 'Technician session required.' };
       }
-      const res = storageRepository.updateJobProgress(requestId, currentUser.id, nextStatus);
-      if (res.request) refreshState();
+      const req = dbState.requests.find((r) => r.id === requestId);
+      if (!req) return { error: 'Assigned job not found.' };
+      const res = await appwriteRepository.updateJobProgress(req, currentUser, nextStatus);
+      if (res.ok) await refreshState();
       return res;
     },
-    [currentUser, refreshState]
+    [currentUser, dbState.requests, refreshState]
   );
 
   const performAdminTechnicianAction = useCallback(
-    (
+    async (
       technicianId: string,
       actionType: 'verify_technician' | 'reject_technician' | 'suspend_technician' | 'reactivate_technician',
       reason?: string
@@ -544,75 +823,67 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!currentUser || currentUser.role !== 'admin') {
         return { error: 'Administrator session required.' };
       }
-      const res = storageRepository.performAdminTechnicianAction(
-        currentUser.id,
+      const res = await appwriteRepository.performAdminTechnicianAction(
         technicianId,
         actionType,
         reason
       );
-      if (res.technician || res.action) refreshState();
+      if (res.ok) await refreshState();
       return res;
     },
     [currentUser, refreshState]
   );
 
-  const undoLastAdminAction = useCallback(() => {
+  const undoLastAdminAction = useCallback(async () => {
     if (!currentUser || currentUser.role !== 'admin') {
       return { error: 'Administrator session required.' };
     }
-    const res = storageRepository.undoLastAdminAction(currentUser.id);
-    if (res.undoneAction) refreshState();
+    const res = await appwriteRepository.undoLastAdminAction();
+    if (res.targetName) await refreshState();
     return res;
   }, [currentUser, refreshState]);
 
   const markNotificationRead = useCallback(
-    (id: string) => {
-      storageRepository.markNotificationRead(id, currentUser?.id);
-      refreshState();
+    async (id: string) => {
+      if (!currentUser) return;
+      await appwriteRepository.markNotificationRead(id, currentUser.id);
+      await refreshState();
     },
-    [currentUser?.id, refreshState]
+    [currentUser, refreshState]
   );
 
-  const markAllNotificationsRead = useCallback(() => {
+  const markAllNotificationsRead = useCallback(async () => {
     if (!currentUser) return;
-    storageRepository.markAllNotificationsRead(currentUser.id);
-    refreshState();
+    await appwriteRepository.markAllNotificationsRead(currentUser.id);
+    await refreshState();
   }, [currentUser, refreshState]);
 
   const deleteNotification = useCallback(
-    (id: string) => {
+    async (id: string) => {
       if (!currentUser) return;
-      storageRepository.deleteNotification(id, currentUser.id);
-      refreshState();
+      await appwriteRepository.deleteNotification(id, currentUser.id);
+      await refreshState();
     },
     [currentUser, refreshState]
   );
 
   const emitApproachingAlert = useCallback(
-    (requestId: string, distanceMeters: number) => {
-      const emitted = storageRepository.emitTechnicianApproachingNotification(
-        requestId,
-        distanceMeters
-      );
-      if (emitted) refreshState();
+    async (requestId: string, distanceMeters: number) => {
+      const req = dbState.requests.find((r) => r.id === requestId);
+      if (!req) return;
+      await appwriteRepository.emitTechnicianApproachingNotification(req, distanceMeters);
     },
-    [refreshState]
+    [dbState.requests]
   );
 
-  const checkAppointmentReminders = useCallback(() => {
-    if (!currentUser || currentUser.role !== 'technician') return;
-    const emitted = storageRepository.checkAndEmitAppointmentReminders(currentUser.id);
-    if (emitted.length > 0) refreshState();
-  }, [currentUser, refreshState]);
-
   const reportBookingProblem = useCallback(
-    (requestId: string, reason: string) => {
+    async (requestId: string, reason: string) => {
       if (!currentUser) return { error: 'No active session.' };
-      const res = storageRepository.reportBookingProblem(requestId, currentUser.id, reason);
-      if (res.ok) refreshState();
-      return res;
+      const req = dbState.requests.find((r) => r.id === requestId);
+      if (!req) return { error: 'Service request not found.' };
+      return appwriteRepository.reportBookingProblem(req, currentUser, reason);
     },
-    [currentUser, refreshState]
+    [currentUser, dbState.requests]
   );
 
   const enablePushNotifications = useCallback(async () => {
@@ -655,9 +926,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         hasAdminAccount,
         userNotifications,
         unreadCount,
+        authLoading,
+        appwriteConfigured: isAppwriteConfigured,
+        passwordRecoveryMode,
+        clearPasswordRecoveryMode,
+        emailVerificationNotice,
+        dismissEmailVerificationNotice,
+        migrationInspection,
+        migrationOpen,
+        setMigrationOpen,
+        refreshMigrationInspection,
         refreshState,
         login,
         logout,
+        resendVerificationEmail,
+        sendPasswordReset,
+        updatePassword,
         registerCustomer,
         registerTechnician,
         registerAdmin,
@@ -683,7 +967,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         markAllNotificationsRead,
         deleteNotification,
         emitApproachingAlert,
-        checkAppointmentReminders,
         reportBookingProblem,
         pushEnv,
         pushTokenRecord,

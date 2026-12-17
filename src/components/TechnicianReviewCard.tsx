@@ -13,7 +13,7 @@ interface TechnicianReviewCardProps {
     rating: number;
     comment: string;
     tags: string[];
-  }) => { error?: string };
+  }) => { error?: string } | Promise<{ error?: string }>;
 }
 
 const RATING_LABELS: Record<number, string> = {
@@ -121,6 +121,7 @@ export const TechnicianReviewCard: React.FC<TechnicianReviewCardProps> = ({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submittedOk, setSubmittedOk] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -128,20 +129,25 @@ export const TechnicianReviewCard: React.FC<TechnicianReviewCardProps> = ({
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onSubmitReview) return;
+    if (!onSubmitReview || submitting) return;
     setError(null);
-    const res = onSubmitReview({
-      rating,
-      comment,
-      tags: selectedTags,
-    });
-    if (res.error) {
-      setError(res.error);
-      return;
+    setSubmitting(true);
+    try {
+      const res = await onSubmitReview({
+        rating,
+        comment,
+        tags: selectedTags,
+      });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      setSubmittedOk(true);
+    } finally {
+      setSubmitting(false);
     }
-    setSubmittedOk(true);
   };
 
   if (existingReview) {
@@ -303,9 +309,10 @@ export const TechnicianReviewCard: React.FC<TechnicianReviewCardProps> = ({
 
       <button
         type="submit"
-        className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
+        disabled={submitting}
+        className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-bold shadow-xs inline-flex items-center justify-center text-center transition-colors"
       >
-        Submit Rating & Review
+        {submitting ? 'Submitting Review...' : 'Submit Rating & Review'}
       </button>
     </form>
   );
