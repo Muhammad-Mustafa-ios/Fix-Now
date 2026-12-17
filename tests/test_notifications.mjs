@@ -275,8 +275,8 @@ async function run() {
   const pkgJson = fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8');
   assert.ok(!/firebase|supabase/i.test(pkgJson), 'package.json must not include firebase or supabase');
 
-  const dockerfile = fs.readFileSync(path.join(process.cwd(), 'Dockerfile'), 'utf8');
-  assert.ok(!/firebase|supabase/i.test(dockerfile), 'Dockerfile must not reference firebase or supabase');
+  const netlifyConfig = fs.readFileSync(path.join(process.cwd(), 'netlify.toml'), 'utf8');
+  assert.ok(!/firebase|supabase/i.test(netlifyConfig), 'netlify.toml must not reference firebase or supabase');
 
   const srcDir = path.join(process.cwd(), 'src');
   const walkFiles = (dir) => {

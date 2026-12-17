@@ -172,11 +172,8 @@ const inMemoryPushTokens = new Map<string, Array<Record<string, unknown>>>();
 
 const SERVER_STARTED_AT = new Date().toISOString();
 const DEPLOY_COMMIT_SHA =
-  process.env.RENDER_GIT_COMMIT ||
-  process.env.RAILWAY_GIT_COMMIT_SHA ||
+  process.env.COMMIT_REF ||
   process.env.GITHUB_SHA ||
-  process.env.FLY_IMAGE_REF ||
-  process.env.K_REVISION ||
   undefined;
 
 function isAllowedOrigin(origin: string): boolean {
@@ -191,7 +188,8 @@ function isAllowedOrigin(origin: string): boolean {
   const configured = [
     'https://fixnow1.netlify.app',
     process.env.ALLOWED_ORIGINS || '',
-    process.env.RENDER_EXTERNAL_URL || '',
+    process.env.URL || '',
+    process.env.DEPLOY_PRIME_URL || '',
     process.env.APP_URL || '',
   ]
     .join(',')
