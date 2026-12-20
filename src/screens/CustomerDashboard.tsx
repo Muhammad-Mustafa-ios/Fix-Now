@@ -274,6 +274,9 @@ export const CustomerDashboard: React.FC = () => {
     dbState,
     userNotifications,
     unreadCount,
+    notificationLoading,
+    notificationError,
+    clearNotificationError,
     migrationInspection,
     setMigrationOpen,
     logout,
@@ -1936,6 +1939,9 @@ export const CustomerDashboard: React.FC = () => {
             embedded
             notifications={userNotifications}
             unreadCount={unreadCount}
+            loading={notificationLoading}
+            error={notificationError}
+            onDismissError={clearNotificationError}
             onMarkRead={markNotificationRead}
             onMarkAllRead={markAllNotificationsRead}
             onDelete={deleteNotification}

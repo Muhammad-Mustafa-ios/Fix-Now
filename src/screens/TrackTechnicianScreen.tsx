@@ -22,6 +22,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { BookingConversationModal } from '../components/BookingConversationModal';
 import { OsmLeafletMap, OsmMapMarker } from '../components/OsmLeafletMap';
 import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
@@ -104,8 +105,6 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [chatSheetOpen, setChatSheetOpen] = useState(false);
-  const [chatNote, setChatNote] = useState('');
-  const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [cancelFeedback, setCancelFeedback] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
@@ -375,17 +374,6 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
     }
   };
 
-  const handleSendQuickMessage = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatNote.trim() || !request) return;
-    setChatFeedback(
-      technician?.phone
-        ? `Message note saved. For immediate assistance, call ${technician.fullName} directly at ${technician.phone}.`
-        : 'Message note saved for this booking.'
-    );
-    setChatNote('');
-  };
-
   const finalAgreedPrice = request?.estimate?.totalCost ?? request?.agreedRate ?? 0;
 
   if (!request) {
@@ -601,19 +589,19 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
               </span>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setChatFeedback(null);
-                setChatSheetOpen(true);
-              }}
-              className="flex flex-col items-center gap-1 text-[11px] font-semibold text-[#143321]"
-            >
-              <span className="w-10 h-10 rounded-full bg-[#ECFDF3] hover:bg-[#D5EFE2] text-[#16803C] flex items-center justify-center transition-colors">
-                <MessageSquare className="w-4 h-4" />
-              </span>
-              <span>Chat</span>
-            </button>
+            {request.assignedTechnicianId && technician && (
+              <button
+                type="button"
+                onClick={() => setChatSheetOpen(true)}
+                className="flex flex-col items-center gap-1 text-[11px] font-semibold text-[#143321]"
+                aria-label="Message Technician"
+              >
+                <span className="w-10 h-10 rounded-full bg-[#ECFDF3] hover:bg-[#D5EFE2] text-[#16803C] flex items-center justify-center transition-colors">
+                  <MessageSquare className="w-4 h-4" />
+                </span>
+                <span>Chat</span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -883,78 +871,13 @@ export const TrackTechnicianScreen: React.FC<TrackTechnicianScreenProps> = ({
         )}
       </main>
 
-      {/* Quick Message / Contact Fallback Modal */}
-      {chatSheetOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Contact Technician"
-        >
-          <form
-            onSubmit={handleSendQuickMessage}
-            className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-[#143321]">
-                Contact {technician?.fullName || 'Technician'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setChatSheetOpen(false)}
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {technician?.phone && (
-              <a
-                href={`tel:${technician.phone}`}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#ECFDF3] border border-[#16803C]/20 text-[#16803C] text-xs font-semibold inline-flex items-center justify-center gap-2"
-              >
-                <Phone className="w-4 h-4" />
-                <span>Call {technician.phone}</span>
-              </a>
-            )}
-
-            {chatFeedback && (
-              <p className="p-3 rounded-xl bg-[#ECFDF3] text-xs text-[#143321] font-medium">
-                {chatFeedback}
-              </p>
-            )}
-
-            <div>
-              <label htmlFor="track-chat-msg" className="block text-xs font-semibold text-[#143321] mb-1">
-                Quick Gate / Direction Note
-              </label>
-              <textarea
-                id="track-chat-msg"
-                rows={3}
-                value={chatNote}
-                onChange={(e) => setChatNote(e.target.value)}
-                placeholder="Share street gate instructions or landmarks..."
-                className="w-full p-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#16803C]"
-              />
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setChatSheetOpen(false)}
-                className="flex-1 min-h-[44px] rounded-xl border-[1.5px] border-[#16803C] bg-white hover:bg-[#DCFCE7] text-xs font-semibold text-[#0D3B20]"
-              >
-                Close
-              </button>
-              <button
-                type="submit"
-                className="flex-1 min-h-[44px] rounded-xl bg-[#16803C] text-white text-xs font-semibold"
-              >
-                Save Note
-              </button>
-            </div>
-          </form>
-        </div>
+      {chatSheetOpen && request.assignedTechnicianId && technician && (
+        <BookingConversationModal
+          booking={request}
+          viewerRole="customer"
+          contactPhone={technician.phone}
+          onClose={() => setChatSheetOpen(false)}
+        />
       )}
 
       {/* Fixed Customer Mobile Bottom Navigation Bar */}

@@ -4,9 +4,12 @@ const env = (import.meta as unknown as { env?: Record<string, string | undefined
 
 const endpoint = (env.VITE_APPWRITE_ENDPOINT || '').trim();
 const projectId = (env.VITE_APPWRITE_PROJECT_ID || '').trim();
-const databaseId = (env.VITE_APPWRITE_DATABASE_ID || 'fixnow_database').trim();
+const databaseId = (env.VITE_APPWRITE_DATABASE_ID || '6b2434c00038e0f9e6f6').trim();
 const avatarsBucketId = (env.VITE_APPWRITE_AVATARS_BUCKET_ID || 'fixnow_avatars').trim();
 const attachmentsBucketId = (env.VITE_APPWRITE_ATTACHMENTS_BUCKET_ID || 'fixnow_attachments').trim();
+const verificationDocumentsBucketId = (
+  env.VITE_APPWRITE_VERIFICATION_DOCUMENTS_BUCKET_ID || 'fixnow_verification_documents'
+).trim();
 const operationsFunctionId = (env.VITE_APPWRITE_FUNCTION_ID || 'fixnow-operations').trim();
 
 export const isAppwriteConfigured = Boolean(endpoint && projectId && databaseId);
@@ -25,6 +28,7 @@ export const APPWRITE_IDS = {
   buckets: {
     avatars: avatarsBucketId,
     attachments: attachmentsBucketId,
+    verificationDocuments: verificationDocumentsBucketId,
   },
   functions: {
     operations: operationsFunctionId,
@@ -40,6 +44,9 @@ export const APPWRITE_IDS = {
     serviceHistory: 'service_history',
     notifications: 'notifications',
     adminActions: 'admin_actions',
+    conversations: 'conversations',
+    conversationParticipants: 'conversation_participants',
+    conversationMessages: 'conversation_messages',
     liveTrackingLocations: 'live_tracking_locations',
     routeSessions: 'route_sessions',
     pushDeviceTokens: 'push_device_tokens',

@@ -121,6 +121,7 @@ export async function requestAndRegisterPushDevice(params: {
       error: 'Permission granted, but device registration could not be saved to Appwrite.',
     };
   }
+  if (saved.tokenId) record.id = saved.tokenId;
   memoryActiveTokenByUser.set(userId, record);
   return { ok: true, permission: 'granted', record };
 }

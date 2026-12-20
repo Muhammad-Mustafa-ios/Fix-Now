@@ -1,4 +1,4 @@
-import { Channel, Permission, Query, Role } from 'appwrite';
+import { Channel, Query } from 'appwrite';
 import { isValidCoordinatePair } from '../hooks/useGeolocation';
 import {
   APPWRITE_IDS,
@@ -6,7 +6,6 @@ import {
   getRealtime,
   getTablesDB,
   isAppwriteConfigured,
-  makeAppwriteId,
 } from '../lib/appwrite';
 import {
   AppNotification,
@@ -20,7 +19,11 @@ import {
   UserRole,
 } from '../types/fixnow';
 import { apiUrl } from '../utils/apiUrl';
-import { AppwriteNotificationRow, mapNotificationRow } from './appwriteRepository';
+import {
+  AppwriteNotificationRow,
+  callOperationsFunction,
+  mapNotificationRow,
+} from './appwriteRepository';
 
 export type TrackingBackendMode = 'appwrite_realtime' | 'local_sync';
 
@@ -172,6 +175,18 @@ interface AppwriteRouteSessionRow {
   note?: string | null;
 }
 
+export interface AdminTrackingRecord {
+  requestId: string;
+  technicianId: string;
+  location: LiveLocationNode;
+  routeSession: RouteSessionRecord | null;
+}
+
+export interface AdminTrackingSnapshot {
+  records: AdminTrackingRecord[];
+  limited: boolean;
+}
+
 function mapTrackingRow(row: AppwriteTrackingRow): LiveLocationNode {
   const updatedMs = row.recordedAt ? Date.parse(row.recordedAt) : Date.now();
   return {
@@ -211,19 +226,148 @@ function mapRouteRow(row: AppwriteRouteSessionRow): RouteSessionRecord {
   };
 }
 
-function buildTrackingPermissions(
-  booking: Pick<ServiceRequest, 'customerId' | 'assignedTechnicianId'>,
-  writerId: string
-): string[] {
-  const perms = new Set([
-    Permission.read(Role.user(booking.customerId)),
-    Permission.read(Role.label('admin')),
-    Permission.update(Role.user(writerId)),
-  ]);
-  if (booking.assignedTechnicianId) {
-    perms.add(Permission.read(Role.user(booking.assignedTechnicianId)));
+export function isAdminTrackingLocationStale(
+  updatedAt: number,
+  now = Date.now(),
+  staleAfterMs = 30_000
+): boolean {
+  const ageMs = now - updatedAt;
+  return !Number.isFinite(updatedAt) || ageMs > staleAfterMs || ageMs < -60_000;
+}
+
+export function mapAdminTrackingSnapshot(
+  locations: AppwriteTrackingRow[],
+  routes: AppwriteRouteSessionRow[],
+  limited = false
+): AdminTrackingSnapshot {
+  const routesByRequest = new Map<string, RouteSessionRecord>();
+  for (const row of routes) {
+    const route = mapRouteRow(row);
+    if (!row.updatedAt || !Number.isFinite(Date.parse(row.updatedAt))) {
+      route.routeUpdatedAt = 0;
+    }
+    routesByRequest.set(row.requestId, route);
   }
-  return Array.from(perms);
+  const records = locations
+    .filter(
+      (row): row is AppwriteTrackingRow & { technicianId: string } =>
+        row.role === 'technician' &&
+        Boolean(row.technicianId) &&
+        row.sharingActive !== false &&
+        isValidCoordinatePair(row.latitude, row.longitude)
+    )
+    .map((row) => {
+      const location = mapTrackingRow(row);
+      if (!row.recordedAt || !Number.isFinite(Date.parse(row.recordedAt))) {
+        location.updatedAt = 0;
+      }
+      return {
+        requestId: row.requestId,
+        technicianId: row.technicianId,
+        location,
+        routeSession: routesByRequest.get(row.requestId) ?? null,
+      };
+    });
+
+  return { records, limited };
+}
+
+export function subscribeAdminTracking(params: {
+  onUpdate: (snapshot: AdminTrackingSnapshot) => void;
+  onError: (message: string) => void;
+  onConnectionChange: (status: 'connecting' | 'connected' | 'polling' | 'unavailable') => void;
+}): () => void {
+  const { onUpdate, onError, onConnectionChange } = params;
+  if (!isAppwriteConfigured) {
+    onConnectionChange('unavailable');
+    onError('Live tracking is unavailable because Appwrite is not configured.');
+    return () => {};
+  }
+
+  let active = true;
+  let tablesDB: ReturnType<typeof getTablesDB>;
+  let realtime: ReturnType<typeof getRealtime>;
+  try {
+    tablesDB = getTablesDB();
+    realtime = getRealtime();
+  } catch {
+    onConnectionChange('unavailable');
+    onError('Live tracking is unavailable. Check the Appwrite connection.');
+    return () => {};
+  }
+
+  const databaseId = APPWRITE_IDS.databaseId;
+  let unsubscribeRealtime: (() => Promise<void>) | null = null;
+  let snapshotLoading = false;
+  const loadSnapshot = async () => {
+    if (snapshotLoading) return;
+    snapshotLoading = true;
+    try {
+      const [locationsRes, routesRes] = await Promise.all([
+        tablesDB.listRows({
+          databaseId,
+          tableId: APPWRITE_IDS.tables.liveTrackingLocations,
+          queries: [Query.limit(500)],
+        }),
+        tablesDB.listRows({
+          databaseId,
+          tableId: APPWRITE_IDS.tables.routeSessions,
+          queries: [Query.limit(500)],
+        }),
+      ]);
+      if (!active) return;
+
+      onUpdate(
+        mapAdminTrackingSnapshot(
+          locationsRes.rows as unknown as AppwriteTrackingRow[],
+          routesRes.rows as unknown as AppwriteRouteSessionRow[],
+          locationsRes.total > locationsRes.rows.length ||
+            routesRes.total > routesRes.rows.length
+        )
+      );
+    } catch {
+      if (active) onError('Could not load live GPS tracking data. Retrying automatically.');
+    } finally {
+      snapshotLoading = false;
+    }
+  };
+
+  onConnectionChange('connecting');
+  void loadSnapshot();
+  void realtime
+    .subscribe(
+      [
+        Channel.tablesdb(databaseId).table(APPWRITE_IDS.tables.liveTrackingLocations).row(),
+        Channel.tablesdb(databaseId).table(APPWRITE_IDS.tables.routeSessions).row(),
+      ],
+      () => {
+        if (active) void loadSnapshot();
+      }
+    )
+    .then((subscription) => {
+      if (!active) {
+        void subscription.unsubscribe();
+        return;
+      }
+      unsubscribeRealtime = subscription.unsubscribe;
+      onConnectionChange('connected');
+      void loadSnapshot();
+    })
+    .catch(() => {
+      if (active) {
+        onConnectionChange('polling');
+        onError('Realtime tracking disconnected; periodic refresh will continue.');
+      }
+    });
+
+  const pollTimer =
+    typeof window !== 'undefined' ? window.setInterval(() => void loadSnapshot(), 8000) : null;
+
+  return () => {
+    active = false;
+    if (pollTimer !== null) window.clearInterval(pollTimer);
+    if (unsubscribeRealtime) void unsubscribeRealtime();
+  };
 }
 
 async function mirrorTrackingToServer(endpoint: string, payload: unknown): Promise<void> {
@@ -278,26 +422,24 @@ export async function publishLiveLocation(params: {
 
   if (isAppwriteConfigured) {
     try {
-      const tablesDB = getTablesDB();
-      await tablesDB.upsertRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.liveTrackingLocations,
-        rowId: makeAppwriteId('loc', `${booking.id}_${actorRole}`),
-        data: {
-          requestId: booking.id,
-          role: actorRole,
-          technicianId: actorRole === 'technician' ? actorId : booking.assignedTechnicianId || null,
-          customerId: booking.customerId,
-          latitude: sanitizedNode.lat,
-          longitude: sanitizedNode.lng,
+      const response = await callOperationsFunction('publish_live_location', {
+        requestId: booking.id,
+        location: {
+          lat: sanitizedNode.lat,
+          lng: sanitizedNode.lng,
           speed: sanitizedNode.speed ?? null,
           heading: sanitizedNode.heading ?? null,
           accuracy: sanitizedNode.accuracy ?? 0,
           sharingActive: sanitizedNode.sharingActive ?? true,
-          recordedAt: new Date(sanitizedNode.updatedAt).toISOString(),
         },
-        permissions: buildTrackingPermissions(booking, actorId),
       });
+      if (!response.ok) {
+        return {
+          ok: false,
+          mode: 'appwrite_realtime',
+          error: response.error || 'Unable to publish live location update.',
+        };
+      }
       return { ok: true, mode: 'appwrite_realtime' };
     } catch {
       return {
@@ -321,7 +463,7 @@ export async function publishLiveLocation(params: {
 export async function publishRouteSession(params: {
   booking: Pick<ServiceRequest, 'id' | 'customerId' | 'assignedTechnicianId' | 'status'>;
   actorId: string;
-  actorRole: 'customer' | 'technician' | 'admin';
+  actorRole: 'technician';
   session: RouteSessionRecord;
 }): Promise<{ ok: boolean; mode: TrackingBackendMode; error?: string }> {
   const { booking, actorId, actorRole, session } = params;
@@ -353,30 +495,17 @@ export async function publishRouteSession(params: {
 
   if (isAppwriteConfigured) {
     try {
-      const tablesDB = getTablesDB();
-      const nowIso = new Date(cleanSession.routeUpdatedAt).toISOString();
-      await tablesDB.upsertRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.routeSessions,
-        rowId: makeAppwriteId('rte', booking.id),
-        data: {
-          requestId: booking.id,
-          distance: cleanSession.distanceRemaining,
-          estimatedDuration: cleanSession.estimatedMinutes,
-          estimatedArrival: cleanSession.estimatedArrival || '',
-          routePolyline: cleanSession.polylineCoords
-            ? JSON.stringify(cleanSession.polylineCoords)
-            : null,
-          trackingStatus: cleanSession.trackingStatus,
-          routeVersion: cleanSession.routeVersion,
-          algorithm: cleanSession.algorithm ?? 'astar',
-          graphStatus: cleanSession.graphStatus ?? null,
-          note: cleanSession.note ?? null,
-          startedAt: nowIso,
-          updatedAt: nowIso,
-        },
-        permissions: buildTrackingPermissions(booking, actorId),
+      const response = await callOperationsFunction('publish_route_session', {
+        requestId: booking.id,
+        session: cleanSession,
       });
+      if (!response.ok) {
+        return {
+          ok: false,
+          mode: 'appwrite_realtime',
+          error: response.error || 'Unable to publish route session.',
+        };
+      }
       return { ok: true, mode: 'appwrite_realtime' };
     } catch {
       return {
@@ -399,9 +528,9 @@ export async function publishRouteSession(params: {
 export async function stopLiveLocationSharing(params: {
   booking: Pick<ServiceRequest, 'id' | 'customerId' | 'assignedTechnicianId' | 'status'>;
   actorId: string;
-  actorRole: 'customer' | 'technician';
+  actorRole: 'technician';
   finalStatus: TrackingStatus;
-}): Promise<{ ok: boolean; mode: TrackingBackendMode }> {
+}): Promise<{ ok: boolean; mode: TrackingBackendMode; error?: string }> {
   const { booking, actorId, actorRole, finalStatus } = params;
   const authCheck = authorizeBookingTrackingAccess({
     booking,
@@ -413,28 +542,27 @@ export async function stopLiveLocationSharing(params: {
   }
 
   const now = Date.now();
-  const nowIso = new Date(now).toISOString();
   if (isAppwriteConfigured) {
-    const tablesDB = getTablesDB();
-    await Promise.all([
-      tablesDB
-        .updateRow({
-          databaseId: APPWRITE_IDS.databaseId,
-          tableId: APPWRITE_IDS.tables.liveTrackingLocations,
-          rowId: makeAppwriteId('loc', `${booking.id}_${actorRole}`),
-          data: { sharingActive: false, recordedAt: nowIso },
-        })
-        .catch(() => undefined),
-      tablesDB
-        .updateRow({
-          databaseId: APPWRITE_IDS.databaseId,
-          tableId: APPWRITE_IDS.tables.routeSessions,
-          rowId: makeAppwriteId('rte', booking.id),
-          data: { trackingStatus: finalStatus, updatedAt: nowIso },
-        })
-        .catch(() => undefined),
-    ]);
-    return { ok: true, mode: 'appwrite_realtime' };
+    try {
+      const response = await callOperationsFunction('stop_live_location_sharing', {
+        requestId: booking.id,
+        finalStatus,
+      });
+      if (!response.ok) {
+        return {
+          ok: false,
+          mode: 'appwrite_realtime',
+          error: response.error || 'Unable to stop live tracking.',
+        };
+      }
+      return { ok: true, mode: 'appwrite_realtime' };
+    } catch (err) {
+      return {
+        ok: false,
+        mode: 'appwrite_realtime',
+        error: err instanceof Error ? err.message : 'Unable to stop live tracking.',
+      };
+    }
   }
 
   const existing = memoryLocationsMap.get(booking.id);
@@ -479,8 +607,15 @@ export function subscribeBookingTracking(params: {
 
   if (isAppwriteConfigured) {
     let active = true;
-    const tablesDB = getTablesDB();
-    const realtime = getRealtime();
+    let tablesDB: ReturnType<typeof getTablesDB>;
+    let realtime: ReturnType<typeof getRealtime>;
+    try {
+      tablesDB = getTablesDB();
+      realtime = getRealtime();
+    } catch {
+      onError?.('Live tracking is unavailable. Check your Appwrite connection and retry.');
+      return () => {};
+    }
     const dbId = APPWRITE_IDS.databaseId;
 
     const loadSnapshot = async () => {
@@ -523,19 +658,21 @@ export function subscribeBookingTracking(params: {
     void loadSnapshot();
 
     let unsubscribeRealtime: (() => Promise<void>) | null = null;
-    void realtime
-      .subscribe(
-        [
-          Channel.tablesdb(dbId).table(APPWRITE_IDS.tables.liveTrackingLocations).row(),
-          Channel.tablesdb(dbId).table(APPWRITE_IDS.tables.routeSessions).row(),
-        ],
-        (event) => {
-          if (!active) return;
-          const payload = event.payload as { requestId?: string } | undefined;
-          if (!payload?.requestId || payload.requestId === booking.id) {
-            void loadSnapshot();
+    void Promise.resolve()
+      .then(() =>
+        realtime.subscribe(
+          [
+            Channel.tablesdb(dbId).table(APPWRITE_IDS.tables.liveTrackingLocations).row(),
+            Channel.tablesdb(dbId).table(APPWRITE_IDS.tables.routeSessions).row(),
+          ],
+          (event) => {
+            if (!active) return;
+            const payload = event.payload as { requestId?: string } | undefined;
+            if (!payload?.requestId || payload.requestId === booking.id) {
+              void loadSnapshot();
+            }
           }
-        }
+        )
       )
       .then((sub) => {
         if (!active) {
@@ -544,7 +681,11 @@ export function subscribeBookingTracking(params: {
           unsubscribeRealtime = sub.unsubscribe;
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) {
+          onError?.('Live tracking updates are unavailable. Periodic refresh will continue.');
+        }
+      });
 
     const pollTimer =
       typeof window !== 'undefined' ? window.setInterval(() => void loadSnapshot(), 8000) : null;
@@ -569,13 +710,21 @@ export function subscribeBookingTracking(params: {
 export function subscribeUserNotifications(params: {
   userId: string;
   onUpdate: (notifications: AppNotification[], mode: TrackingBackendMode) => void;
+  onError?: (message: string) => void;
 }): () => void {
-  const { userId, onUpdate } = params;
+  const { userId, onUpdate, onError } = params;
   if (!userId || !isAppwriteConfigured) return () => {};
 
   let active = true;
-  const tablesDB = getTablesDB();
-  const realtime = getRealtime();
+  let tablesDB: ReturnType<typeof getTablesDB>;
+  let realtime: ReturnType<typeof getRealtime>;
+  try {
+    tablesDB = getTablesDB();
+    realtime = getRealtime();
+  } catch {
+    onError?.('Notifications are unavailable. Check your Appwrite connection and retry.');
+    return () => {};
+  }
   const dbId = APPWRITE_IDS.databaseId;
 
   const loadNotifications = async () => {
@@ -591,7 +740,9 @@ export function subscribeUserNotifications(params: {
         'appwrite_realtime'
       );
     } catch {
-      // Ignore transient load error
+      if (active) {
+        onError?.('Could not load notifications. Check your connection and retry.');
+      }
     }
   };
 
@@ -613,7 +764,11 @@ export function subscribeUserNotifications(params: {
         unsubscribeRealtime = sub.unsubscribe;
       }
     })
-    .catch(() => undefined);
+    .catch(() => {
+      if (active) {
+        onError?.('Live notification updates are unavailable. Reload the page to reconnect.');
+      }
+    });
 
   return () => {
     active = false;
@@ -653,31 +808,18 @@ function mapPushTokenRow(row: AppwritePushTokenRow): PushDeviceTokenRecord {
 
 export async function savePushTokenRecord(
   record: PushDeviceTokenRecord
-): Promise<{ ok: boolean; mode: TrackingBackendMode }> {
+): Promise<{ ok: boolean; mode: TrackingBackendMode; tokenId?: string }> {
   if (isAppwriteConfigured) {
     try {
-      const tablesDB = getTablesDB();
-      await tablesDB.upsertRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.pushDeviceTokens,
-        rowId: makeAppwriteId('psh', record.id),
-        data: {
-          userId: record.userId,
-          role: record.role,
-          platform: record.platform,
-          deviceToken: record.token,
-          deviceLabel: record.deviceLabel,
-          enabled: record.enabled,
-          createdAt: record.createdAt,
-          updatedAt: record.updatedAt,
-        },
-        permissions: [
-          Permission.read(Role.user(record.userId)),
-          Permission.update(Role.user(record.userId)),
-          Permission.delete(Role.user(record.userId)),
-        ],
+      const response = await callOperationsFunction<{ tokenId?: string }>('save_push_token', {
+        deviceId: record.id,
+        deviceToken: record.token,
+        platform: record.platform,
+        deviceLabel: record.deviceLabel,
+        enabled: record.enabled,
       });
-      return { ok: true, mode: 'appwrite_realtime' };
+      if (!response.ok || !response.tokenId) return { ok: false, mode: 'appwrite_realtime' };
+      return { ok: true, mode: 'appwrite_realtime', tokenId: response.tokenId };
     } catch {
       return { ok: false, mode: 'appwrite_realtime' };
     }
@@ -693,16 +835,8 @@ export async function savePushTokenRecord(
 
 export async function removePushTokenRecord(userId: string, tokenId: string): Promise<void> {
   if (isAppwriteConfigured) {
-    try {
-      const tablesDB = getTablesDB();
-      await tablesDB.deleteRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.pushDeviceTokens,
-        rowId: tokenId,
-      });
-    } catch {
-      // Ignore
-    }
+    const response = await callOperationsFunction('remove_push_token', { tokenId });
+    if (!response.ok) throw new Error(response.error || 'Unable to remove push token.');
     return;
   }
 

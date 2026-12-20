@@ -220,7 +220,7 @@ async function run() {
   );
   console.log('2. Email-matched localStorage migration inspection & isolation: OK');
 
-  // 3. Verify Appwrite TablesDB schema (14 tables), server functions, .env.example, and zero secret/Supabase exposure in src/
+  // 3. Verify Appwrite TablesDB schema (17 tables), server functions, .env.example, and zero secret/Supabase exposure in src/
   const setupScriptPath = path.join(process.cwd(), 'scripts/setup-appwrite.mjs');
   const setupScript = fs.readFileSync(setupScriptPath, 'utf8');
   const expectedTables = [
@@ -234,6 +234,9 @@ async function run() {
     'service_history',
     'notifications',
     'admin_actions',
+    'conversations',
+    'conversation_participants',
+    'conversation_messages',
     'live_tracking_locations',
     'route_sessions',
     'push_device_tokens',
@@ -245,6 +248,56 @@ async function run() {
       `Appwrite schema missing table definition: ${tbl}`
     );
   }
+  assert.equal(expectedTables.length, 17);
+  const definitionFor = (tableId) => {
+    const start = setupScript.indexOf(`tableId: '${tableId}'`);
+    const end = setupScript.indexOf('\n  {', start + 1);
+    return setupScript.slice(start, end === -1 ? undefined : end);
+  };
+  for (const tableId of [
+    'conversations',
+    'conversation_participants',
+    'conversation_messages',
+  ]) {
+    assert.ok(
+      definitionFor(tableId).includes('permissions: [],'),
+      `${tableId} must remain accessible through authorized Function actions only`
+    );
+  }
+  for (const column of [
+    "key: 'type'",
+    "key: 'requestId'",
+    "key: 'customerId'",
+    "key: 'technicianId'",
+    "key: 'supportStatus'",
+    "key: 'lastMessageAt'",
+    "key: 'createdAt'",
+    "key: 'updatedAt'",
+    "key: 'conversationId'",
+    "key: 'userId'",
+    "key: 'role'",
+    "key: 'lastReadAt'",
+    "key: 'joinedAt'",
+    "key: 'removedAt'",
+    "key: 'senderId'",
+    "key: 'senderRole'",
+    "key: 'body'",
+    "key: 'attachmentIds'",
+  ]) {
+    assert.ok(setupScript.includes(column), `Appwrite messaging schema missing ${column}`);
+  }
+  assert.ok(
+    /key: 'idx_convp_conversation_user',\s*type: TablesDBIndexType.Unique/.test(setupScript),
+    'Conversation participant membership must be unique'
+  );
+  assert.ok(
+    setupScript.includes("key: 'idx_convm_conversation_createdAt'"),
+    'Conversation messages need a chronological lookup index'
+  );
+  assert.ok(
+    setupScript.includes("{ kind: 'string', key: 'conversationId', size: 64, required: false }"),
+    'Notifications must support private conversation references'
+  );
   assert.ok(
     setupScript.includes('rowSecurity: true'),
     'Appwrite TablesDB tables must enable rowSecurity: true'
@@ -255,6 +308,17 @@ async function run() {
   assert.ok(fnSource.includes('has_admin_account'), 'Single-admin bootstrap action missing in Appwrite Function');
   assert.ok(fnSource.includes('admin_technician_action'), 'Admin RBAC verification action missing in Appwrite Function');
   assert.ok(fnSource.includes('x-appwrite-user-id'), 'Appwrite Function must verify authenticated caller header');
+  for (const action of [
+    'get_or_create_booking_conversation',
+    'create_technician_support_conversation',
+    'list_conversations',
+    'list_conversation_messages',
+    'send_conversation_message',
+    'mark_conversation_read',
+    'admin_list_support_conversations',
+  ]) {
+    assert.ok(fnSource.includes(action), `Messaging Function action missing: ${action}`);
+  }
 
   const envExample = fs.readFileSync(path.join(process.cwd(), '.env.example'), 'utf8');
   assert.ok(
@@ -298,7 +362,7 @@ async function run() {
       `Frontend file must not contain legacy Supabase or Firebase references: ${filePath}`
     );
   }
-  console.log('3. Appwrite TablesDB schema (14 tables), Appwrite Functions RBAC, .env.example, and frontend key safety: OK');
+  console.log('3. Appwrite TablesDB schema (17 tables), Appwrite Functions RBAC, .env.example, and frontend key safety: OK');
   console.log('ALL CLOUD NOTIFICATION, MIGRATION & SECURITY CHECKS PASSED');
 }
 

@@ -17,7 +17,9 @@ import {
 } from '../services/pushNotifications';
 import {
   appwriteRepository,
+  AdminDashboardPageKey,
   CreateServiceRequestInput,
+  fetchNextAdminDashboardPage,
   fetchPublicHasAdminAccount,
   fetchWorkspaceSnapshot,
   FixNowDatabaseState,
@@ -27,6 +29,7 @@ import {
   RegisterTechnicianInput,
   SubmitEstimateInput,
   SubmitReviewInput,
+  toSafeErrorMessage,
 } from '../services/appwriteRepository';
 import {
   AdminUser,
@@ -50,6 +53,11 @@ interface AuthContextValue {
   userNotifications: AppNotification[];
   unreadCount: number;
   authLoading: boolean;
+  workspaceLoading: boolean;
+  workspaceError: string | null;
+  notificationLoading: boolean;
+  notificationError: string | null;
+  clearNotificationError: () => void;
   appwriteConfigured: boolean;
   passwordRecoveryMode: boolean;
   clearPasswordRecoveryMode: () => void;
@@ -60,6 +68,10 @@ interface AuthContextValue {
   setMigrationOpen: (open: boolean) => void;
   refreshMigrationInspection: () => Promise<void>;
   refreshState: () => Promise<void>;
+  loadMoreAdminDashboardData: (
+    collection: AdminDashboardPageKey
+  ) => Promise<{ error?: string }>;
+  deleteCustomerAddress: (addressId: string) => Promise<{ error?: string }>;
   login: (
     email: string,
     password: string,
@@ -179,6 +191,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [dbState, setDbState] = useState<FixNowDatabaseState>(() => getEmptyDatabaseState());
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isAppwriteConfigured);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [notificationLoading, setNotificationLoading] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
   const [hasAdminAccount, setHasAdminAccount] = useState<boolean>(false);
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(false);
   const [passwordRecoveryParams, setPasswordRecoveryParams] = useState<{
@@ -205,21 +221,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadWorkspaceForUser = useCallback(async (userId: string | null) => {
     if (!isAppwriteConfigured) {
       setDbState(getEmptyDatabaseState());
+      setWorkspaceError(null);
+      setWorkspaceLoading(false);
       return;
     }
 
     if (!userId) {
       setDbState(getEmptyDatabaseState());
+      setWorkspaceError(null);
+      setWorkspaceLoading(false);
       const adminFlag = await fetchPublicHasAdminAccount();
       setHasAdminAccount(adminFlag);
       return;
     }
 
-    const snapshot = await fetchWorkspaceSnapshot(userId);
-    setDbState(snapshot);
-    const hasAdmin =
-      snapshot.users.some((u) => u.role === 'admin') || (await fetchPublicHasAdminAccount());
-    setHasAdminAccount(hasAdmin);
+    setWorkspaceLoading(true);
+    setDbState((previous) =>
+      previous.activeUserId && previous.activeUserId !== userId
+        ? getEmptyDatabaseState()
+        : previous
+    );
+    try {
+      const snapshot = await fetchWorkspaceSnapshot(userId);
+      if (!snapshot.users.some((user) => user.id === userId)) {
+        throw new Error('Your FixNow profile could not be found in the workspace.');
+      }
+      setDbState(snapshot);
+      setWorkspaceError(null);
+      const hasAdmin =
+        snapshot.users.some((u) => u.role === 'admin') || (await fetchPublicHasAdminAccount());
+      setHasAdminAccount(hasAdmin);
+    } catch (err) {
+      setWorkspaceError(
+        toSafeErrorMessage(err, 'Could not load FixNow data. Check your connection and retry.')
+      );
+    } finally {
+      setWorkspaceLoading(false);
+    }
   }, []);
 
   const refreshState = useCallback(async () => {
@@ -310,6 +348,59 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ? dbState.users.find((u) => u.id === dbState.activeUserId) ?? null
     : null;
 
+  const loadMoreAdminDashboardData = useCallback(
+    async (collection: AdminDashboardPageKey): Promise<{ error?: string }> => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { error: 'Administrator session required.' };
+      }
+      const pageInfo = dbState.dashboardPages[collection];
+      if (!pageInfo.hasMore || !pageInfo.cursor) return {};
+      try {
+        const page = await fetchNextAdminDashboardPage(
+          collection,
+          pageInfo.cursor,
+          pageInfo.loaded
+        );
+        setDbState((previous) => {
+          if (page.collection === 'requests') {
+            return {
+              ...previous,
+              requests: [...previous.requests, ...page.items],
+              dashboardPages: {
+                ...previous.dashboardPages,
+                requests: page.pageInfo,
+              },
+            };
+          }
+          if (page.collection === 'history') {
+            return {
+              ...previous,
+              history: [...previous.history, ...page.items],
+              dashboardPages: {
+                ...previous.dashboardPages,
+                history: page.pageInfo,
+              },
+            };
+          }
+          return {
+            ...previous,
+            adminActions: [...previous.adminActions, ...page.items],
+            dashboardPages: {
+              ...previous.dashboardPages,
+              adminActions: page.pageInfo,
+            },
+          };
+        });
+        return {};
+      } catch (err) {
+        return {
+          error: toSafeErrorMessage(err, 'Could not load additional administrator records.'),
+        };
+      }
+    },
+    [currentUser, dbState.dashboardPages]
+  );
+
   // Inspect legacy localStorage for matched user once signed in
   const refreshMigrationInspection = useCallback(async () => {
     if (!currentUser) {
@@ -357,6 +448,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!currentUser || !isAppwriteConfigured) {
       setPushTokenRecord(null);
       setPushEnv(detectPushEnvironment());
+      setNotificationLoading(false);
+      setNotificationError(null);
       return;
     }
 
@@ -375,9 +468,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .then(() => scheduleDebouncedRefresh());
     }
 
+    setNotificationLoading(true);
+    setNotificationError(null);
     const unsubNotifs = subscribeUserNotifications({
       userId: currentUser.id,
       onUpdate: (items) => {
+        setNotificationLoading(false);
+        setNotificationError(null);
         setDbState((prev) => {
           const others = prev.notifications.filter((n) => n.userId !== currentUser.id);
           return {
@@ -385,6 +482,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             notifications: [...items, ...others],
           };
         });
+      },
+      onError: (message) => {
+        setNotificationLoading(false);
+        setNotificationError(message);
       },
     });
 
@@ -462,6 +563,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPasswordRecoveryMode(false);
     setPasswordRecoveryParams(null);
     setDbState(getEmptyDatabaseState());
+    setWorkspaceError(null);
+    setNotificationError(null);
+    setNotificationLoading(false);
     const adminFlag = await fetchPublicHasAdminAccount();
     setHasAdminAccount(adminFlag);
   }, []);
@@ -577,8 +681,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { error: 'Customer session required.' };
       }
       const res = await appwriteRepository.saveCustomerAddress(currentUser, payload);
-      if (res.customer) await refreshState();
+      if (res.address) await refreshState();
       return res;
+    },
+    [currentUser, refreshState]
+  );
+
+  const deleteCustomerAddress = useCallback(
+    async (addressId: string) => {
+      if (!currentUser || currentUser.role !== 'customer') {
+        return { error: 'Customer session required.' };
+      }
+      const result = await appwriteRepository.deleteCustomerAddress(currentUser.id, addressId);
+      if (!result.error) await refreshState();
+      return result;
     },
     [currentUser, refreshState]
   );
@@ -846,7 +962,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const markNotificationRead = useCallback(
     async (id: string) => {
       if (!currentUser) return;
-      await appwriteRepository.markNotificationRead(id, currentUser.id);
+      const result = await appwriteRepository.markNotificationRead(id, currentUser.id);
+      if (result.error) {
+        setNotificationError(result.error);
+        return;
+      }
+      setNotificationError(null);
       await refreshState();
     },
     [currentUser, refreshState]
@@ -854,18 +975,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!currentUser) return;
-    await appwriteRepository.markAllNotificationsRead(currentUser.id);
+    const result = await appwriteRepository.markAllNotificationsRead(currentUser.id);
+    if (result.error) {
+      setNotificationError(result.error);
+      return;
+    }
+    setNotificationError(null);
     await refreshState();
   }, [currentUser, refreshState]);
 
   const deleteNotification = useCallback(
     async (id: string) => {
       if (!currentUser) return;
-      await appwriteRepository.deleteNotification(id, currentUser.id);
+      const result = await appwriteRepository.deleteNotification(id, currentUser.id);
+      if (result.error) {
+        setNotificationError(result.error);
+        return;
+      }
+      setNotificationError(null);
       await refreshState();
     },
     [currentUser, refreshState]
   );
+
+  const clearNotificationError = useCallback(() => setNotificationError(null), []);
 
   const emitApproachingAlert = useCallback(
     async (requestId: string, distanceMeters: number) => {
@@ -927,6 +1060,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         userNotifications,
         unreadCount,
         authLoading,
+        workspaceLoading,
+        workspaceError,
+        notificationLoading,
+        notificationError,
+        clearNotificationError,
         appwriteConfigured: isAppwriteConfigured,
         passwordRecoveryMode,
         clearPasswordRecoveryMode,
@@ -937,6 +1075,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMigrationOpen,
         refreshMigrationInspection,
         refreshState,
+        loadMoreAdminDashboardData,
+        deleteCustomerAddress,
         login,
         logout,
         resendVerificationEmail,

@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  AlertCircle,
   Bell,
   CalendarCheck,
   CheckCheck,
   ChevronRight,
   Home,
+  Loader2,
   Trash2,
   User as UserIcon,
 } from 'lucide-react';
@@ -20,6 +22,9 @@ import {
 interface CustomerNotificationsScreenProps {
   notifications: AppNotification[];
   unreadCount: number;
+  loading: boolean;
+  error: string | null;
+  onDismissError: () => void;
   onMarkRead: (id: string) => void | Promise<void>;
   onMarkAllRead: () => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
@@ -33,6 +38,9 @@ type NotificationFilter = 'all' | 'unread' | 'bookings';
 export const CustomerNotificationsScreen: React.FC<CustomerNotificationsScreenProps> = ({
   notifications,
   unreadCount,
+  loading,
+  error,
+  onDismissError,
   onMarkRead,
   onMarkAllRead,
   onDelete,
@@ -138,6 +146,18 @@ export const CustomerNotificationsScreen: React.FC<CustomerNotificationsScreenPr
       )}
 
       <div className={embedded ? 'max-w-3xl mx-auto space-y-4' : 'max-w-3xl mx-auto px-4 pt-4 space-y-4'}>
+        {error && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800 flex items-start gap-2"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="flex-1">{error}</span>
+            <button type="button" onClick={onDismissError} className="text-xs font-semibold underline">
+              Dismiss
+            </button>
+          </div>
+        )}
         <NotificationPushCard />
 
         {/* Filter Tabs: All / Unread / Bookings */}
@@ -174,7 +194,16 @@ export const CustomerNotificationsScreen: React.FC<CustomerNotificationsScreenPr
         </div>
 
         {/* Notifications Feed */}
-        {filtered.length === 0 ? (
+        {loading && notifications.length === 0 ? (
+          <div role="status" className="fixnow-glass-card rounded-3xl p-10 text-center text-sm text-slate-600">
+            <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#16803C]" />
+            Loading notifications…
+          </div>
+        ) : error && notifications.length === 0 ? (
+          <div className="fixnow-glass-card rounded-3xl p-10 text-center text-sm text-slate-600">
+            Notifications could not be loaded.
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="fixnow-glass-card rounded-3xl p-10 text-center">
             <div className="w-12 h-12 rounded-2xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center mx-auto">
               <Bell className="w-6 h-6" />

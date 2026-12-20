@@ -25,7 +25,25 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
 }
 
 function getBucketId(kind: FixNowBucketKind): string {
-  return kind === 'avatar' ? APPWRITE_IDS.buckets.avatars : APPWRITE_IDS.buckets.attachments;
+  if (kind === 'avatar') return APPWRITE_IDS.buckets.avatars;
+  if (kind === 'cnic') return APPWRITE_IDS.buckets.verificationDocuments;
+  return APPWRITE_IDS.buckets.attachments;
+}
+
+export function resolveStorageFileReference(
+  fileUrl: string,
+  kind: FixNowBucketKind
+): { bucketId: string; fileId: string } | null {
+  const match = fileUrl.match(
+    /\/storage\/buckets\/([^/]+)\/files\/([^/?]+)\/(?:view|preview|download)/
+  );
+  const fallbackMatch = fileUrl.match(/\/files\/([^/?]+)\/(?:view|preview|download)/);
+  const fileId = match?.[2] || fallbackMatch?.[1];
+  if (!fileId) return null;
+  return {
+    bucketId: match?.[1] || getBucketId(kind),
+    fileId,
+  };
 }
 
 function buildFilePermissions(kind: FixNowBucketKind, ownerUserId: string): string[] {
@@ -162,13 +180,13 @@ export async function deleteStorageFileByUrl(
   kind: FixNowBucketKind
 ): Promise<void> {
   if (!fileUrl || !isAppwriteConfigured) return;
-  const match = fileUrl.match(/\/files\/([^/]+)\/(?:view|preview|download)/);
-  if (!match?.[1]) return;
+  const file = resolveStorageFileReference(fileUrl, kind);
+  if (!file) return;
   try {
     const storage = getStorage();
     await storage.deleteFile({
-      bucketId: getBucketId(kind),
-      fileId: match[1],
+      bucketId: file.bucketId,
+      fileId: file.fileId,
     });
   } catch {
     // Non-fatal cleanup error

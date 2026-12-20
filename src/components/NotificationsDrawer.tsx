@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, CheckCheck, ChevronRight, Trash2, X } from 'lucide-react';
+import { AlertCircle, Bell, CheckCheck, ChevronRight, Loader2, Trash2, X } from 'lucide-react';
 import { AppNotification } from '../types/fixnow';
 import {
   formatNotificationDateTime,
@@ -10,6 +10,9 @@ import {
 interface NotificationsDrawerProps {
   open: boolean;
   notifications: AppNotification[];
+  loading: boolean;
+  error: string | null;
+  onDismissError: () => void;
   onClose: () => void;
   onMarkRead: (id: string) => void | Promise<void>;
   onMarkAllRead: () => void | Promise<void>;
@@ -23,6 +26,9 @@ type DrawerFilter = 'all' | 'unread' | 'bookings';
 export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   open,
   notifications,
+  loading,
+  error,
+  onDismissError,
   onClose,
   onMarkRead,
   onMarkAllRead,
@@ -112,7 +118,33 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-          {filtered.length === 0 ? (
+          {error && (
+            <div
+              role="alert"
+              className="m-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={onDismissError}
+                aria-label="Dismiss notification error"
+                className="font-semibold underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {loading && notifications.length === 0 ? (
+            <div role="status" className="p-10 text-center text-sm text-slate-600">
+              <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#16803C]" />
+              Loading notifications…
+            </div>
+          ) : error && notifications.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-600">
+              Notifications could not be loaded.
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="p-10 text-center">
               <p className="text-sm font-medium text-slate-700">
                 {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}

@@ -12,7 +12,7 @@ import {
 const endpoint = (process.env.APPWRITE_ENDPOINT || process.env.VITE_APPWRITE_ENDPOINT || '').trim();
 const projectId = (process.env.APPWRITE_PROJECT_ID || process.env.VITE_APPWRITE_PROJECT_ID || '').trim();
 const apiKey = (process.env.APPWRITE_API_KEY || '').trim();
-const databaseId = (process.env.APPWRITE_DATABASE_ID || process.env.VITE_APPWRITE_DATABASE_ID || 'fixnow_database').trim();
+const databaseId = (process.env.APPWRITE_DATABASE_ID || process.env.VITE_APPWRITE_DATABASE_ID || '6b2434c00038e0f9e6f6').trim();
 const avatarsBucketId = (process.env.VITE_APPWRITE_AVATARS_BUCKET_ID || 'fixnow_avatars').trim();
 const attachmentsBucketId = (process.env.VITE_APPWRITE_ATTACHMENTS_BUCKET_ID || 'fixnow_attachments').trim();
 const functionId = (process.env.VITE_APPWRITE_FUNCTION_ID || 'fixnow-operations').trim();
@@ -50,7 +50,7 @@ const TABLE_DEFINITIONS = [
   {
     tableId: 'profiles',
     name: 'User Profiles',
-    permissions: [Permission.create(Role.users())],
+    permissions: [],
     columns: [
       { kind: 'string', key: 'userId', size: 64, required: true },
       { kind: 'string', key: 'fullName', size: 128, required: true },
@@ -271,6 +271,7 @@ const TABLE_DEFINITIONS = [
       { kind: 'string', key: 'category', size: 32, required: false },
       { kind: 'string', key: 'eventType', size: 64, required: false },
       { kind: 'string', key: 'relatedRequestId', size: 64, required: false },
+      { kind: 'string', key: 'conversationId', size: 64, required: false },
       { kind: 'string', key: 'assignmentId', size: 64, required: false },
       { kind: 'string', key: 'actionRoute', size: 64, required: false },
       { kind: 'boolean', key: 'isRead', required: false, xdefault: false },
@@ -303,6 +304,67 @@ const TABLE_DEFINITIONS = [
       { kind: 'string', key: 'createdAt', size: 40, required: false },
     ],
     indexes: [{ key: 'idx_admin_createdAt', type: TablesDBIndexType.Key, columns: ['createdAt'] }],
+  },
+  {
+    tableId: 'conversations',
+    name: 'FixNow Conversations',
+    permissions: [],
+    columns: [
+      { kind: 'string', key: 'type', size: 32, required: true },
+      { kind: 'string', key: 'requestId', size: 64, required: false },
+      { kind: 'string', key: 'customerId', size: 64, required: false },
+      { kind: 'string', key: 'technicianId', size: 64, required: true },
+      { kind: 'string', key: 'supportStatus', size: 32, required: false },
+      { kind: 'string', key: 'lastMessageAt', size: 40, required: true },
+      { kind: 'string', key: 'createdAt', size: 40, required: true },
+      { kind: 'string', key: 'updatedAt', size: 40, required: true },
+    ],
+    indexes: [
+      { key: 'idx_conv_type', type: TablesDBIndexType.Key, columns: ['type'] },
+      { key: 'idx_conv_requestId', type: TablesDBIndexType.Key, columns: ['requestId'] },
+      { key: 'idx_conv_technicianId', type: TablesDBIndexType.Key, columns: ['technicianId'] },
+    ],
+  },
+  {
+    tableId: 'conversation_participants',
+    name: 'FixNow Conversation Participants',
+    permissions: [],
+    columns: [
+      { kind: 'string', key: 'conversationId', size: 64, required: true },
+      { kind: 'string', key: 'userId', size: 64, required: true },
+      { kind: 'string', key: 'role', size: 32, required: true },
+      { kind: 'string', key: 'lastReadAt', size: 40, required: false },
+      { kind: 'string', key: 'joinedAt', size: 40, required: true },
+      { kind: 'string', key: 'removedAt', size: 40, required: false },
+    ],
+    indexes: [
+      {
+        key: 'idx_convp_conversation_user',
+        type: TablesDBIndexType.Unique,
+        columns: ['conversationId', 'userId'],
+      },
+      { key: 'idx_convp_userId', type: TablesDBIndexType.Key, columns: ['userId'] },
+    ],
+  },
+  {
+    tableId: 'conversation_messages',
+    name: 'FixNow Conversation Messages',
+    permissions: [],
+    columns: [
+      { kind: 'string', key: 'conversationId', size: 64, required: true },
+      { kind: 'string', key: 'senderId', size: 64, required: true },
+      { kind: 'string', key: 'senderRole', size: 32, required: true },
+      { kind: 'text', key: 'body', required: true },
+      { kind: 'string', key: 'attachmentIds', size: 64, required: true, array: true },
+      { kind: 'string', key: 'createdAt', size: 40, required: true },
+    ],
+    indexes: [
+      {
+        key: 'idx_convm_conversation_createdAt',
+        type: TablesDBIndexType.Key,
+        columns: ['conversationId', 'createdAt'],
+      },
+    ],
   },
   {
     tableId: 'live_tracking_locations',
@@ -529,8 +591,10 @@ async function provision() {
   );
 
   console.log('\nProvisioning complete!');
+  console.log('Existing tables and row permissions are not migrated by this provisioning script.');
   console.log('Next step: deploy appwrite-functions/fixnow-operations and set function variables:');
   console.log('  APPWRITE_FUNCTION_API_ENDPOINT, APPWRITE_FUNCTION_PROJECT_ID, APPWRITE_API_KEY, APPWRITE_DATABASE_ID');
+  console.log('Bootstrap an administrator out of band: assign the server-managed "admin" label, then sign in.');
 }
 
 provision().catch((err) => {

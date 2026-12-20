@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   LocateFixed,
   MapPin,
+  MessageSquare,
   Navigation,
   ShieldCheck,
   Star,
@@ -22,6 +23,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AppShell, NavDestination } from '../components/AppShell';
+import { BookingConversationModal } from '../components/BookingConversationModal';
 import { GpsMapMarkerItem, LiveGpsMap } from '../components/LiveGpsMap';
 import { PasswordUpdateCard } from '../components/PasswordUpdateCard';
 import { ProfilePictureUploader } from '../components/ProfilePictureUploader';
@@ -33,6 +35,7 @@ import { formatPKR } from '../data/servicesCatalog';
 import { useGeolocation } from '../hooks/useGeolocation';
 import { reverseGeocodeAddress } from '../services/mapsGroundingClient';
 import { TechnicianNavigationScreen } from './TechnicianNavigationScreen';
+import { TechnicianMessagesScreen } from './TechnicianMessagesScreen';
 import { TechnicianNotificationsScreen } from './TechnicianNotificationsScreen';
 import { AppNotification, AvailabilityStatus, JobAssignment, ServiceRequest, Technician, TechnicianTab } from '../types/fixnow';
 import { formatCnicInput, maskCnic } from '../utils/cnic';
@@ -43,6 +46,7 @@ const TECHNICIAN_NAV: NavDestination[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'offers', label: 'Job Offers', icon: Briefcase },
   { id: 'active', label: 'My Jobs', icon: ClipboardCheck },
+  { id: 'messages', label: 'Messages', mobileLabel: 'Chat', icon: MessageSquare },
   { id: 'notifications', label: 'Alerts', icon: Bell },
   { id: 'profile', label: 'Profile', icon: User },
 ];
@@ -53,6 +57,9 @@ export const TechnicianDashboard: React.FC = () => {
     dbState,
     userNotifications,
     unreadCount,
+    notificationLoading,
+    notificationError,
+    clearNotificationError,
     migrationInspection,
     setMigrationOpen,
     setTechnicianAvailability,
@@ -84,6 +91,10 @@ export const TechnicianDashboard: React.FC = () => {
   const [rejectReason, setRejectReason] = useState('');
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [navigatingJobId, setNavigatingJobId] = useState<string | null>(null);
+  const [conversationBookingId, setConversationBookingId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | undefined>();
+  const [messagesRefreshVersion, setMessagesRefreshVersion] = useState(0);
+  const [messageUnreadCount, setMessageUnreadCount] = useState(0);
 
   const [profileName, setProfileName] = useState(technician.fullName);
   const [profilePhone, setProfilePhone] = useState(technician.phone);
@@ -142,18 +153,26 @@ export const TechnicianDashboard: React.FC = () => {
     (r) => r.status !== 'completed' && r.status !== 'cancelled'
   );
   const completedJobs = assignedJobs.filter((r) => r.status === 'completed');
+  const conversationBooking = conversationBookingId
+    ? assignedJobs.find((job) => job.id === conversationBookingId) ?? null
+    : null;
+  const technicianNavItems = useMemo(
+    () =>
+      TECHNICIAN_NAV.map((item) =>
+        item.id === 'messages' ? { ...item, badgeCount: messageUnreadCount } : item
+      ),
+    [messageUnreadCount]
+  );
 
   const technicianReviews = useMemo(
     () => dbState.reviews.filter((r) => r.technicianId === technician.id),
     [dbState.reviews, technician.id]
   );
 
-  const estimatedEarnings = useMemo(() => {
+  const recordedServiceValue = useMemo(() => {
     const techHistory = dbState.history.filter((h) => h.technicianId === technician.id);
-    const fromHistory = techHistory.reduce((acc, item) => acc + item.finalCost, 0);
-    const baselineJobs = Math.max(0, technician.completedJobsCount - techHistory.length);
-    return fromHistory + baselineJobs * technician.hourlyRate;
-  }, [dbState.history, technician.completedJobsCount, technician.hourlyRate, technician.id]);
+    return techHistory.reduce((acc, item) => acc + item.finalCost, 0);
+  }, [dbState.history, technician.id]);
 
   const selectedJob = selectedJobId
     ? dbState.requests.find((r) => r.id === selectedJobId) ?? null
@@ -219,6 +238,14 @@ export const TechnicianDashboard: React.FC = () => {
   const handleAvailabilityChange = async (next: AvailabilityStatus) => {
     if (availabilityBusy) return;
     setAvailabilityError(null);
+    if (
+      next !== 'offline' &&
+      (technician.accountStatus === 'suspended' ||
+        technician.verificationStatus !== 'verified')
+    ) {
+      setAvailabilityError('Only active, verified technicians can be available for assignments.');
+      return;
+    }
     setAvailabilityBusy(true);
     try {
       const res = await setTechnicianAvailability(next);
@@ -443,7 +470,7 @@ export const TechnicianDashboard: React.FC = () => {
   return (
     <AppShell
       roleLabel="Technician Portal"
-      navItems={TECHNICIAN_NAV}
+      navItems={technicianNavItems}
       activeNavId={activeTab}
       onSelectNav={(id) => setActiveTab(id as TechnicianTab)}
       primaryActionLabel={primaryCtaLabel}
@@ -453,7 +480,20 @@ export const TechnicianDashboard: React.FC = () => {
     >
       {activeTab === 'dashboard' && (
         <div className="space-y-6">
-          {technician.verificationStatus !== 'verified' && (
+          {technician.accountStatus === 'suspended' && (
+            <div
+              className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-950"
+              role="alert"
+            >
+              <p className="text-sm font-semibold">Technician account suspended</p>
+              <p className="text-xs text-rose-800 mt-1">
+                You cannot receive new assignments while the account is suspended. Contact FixNow administration if you need assistance.
+              </p>
+            </div>
+          )}
+
+          {technician.verificationStatus !== 'verified' &&
+            technician.accountStatus !== 'suspended' && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -535,7 +575,12 @@ export const TechnicianDashboard: React.FC = () => {
                     <button
                       key={status}
                       type="button"
-                      disabled={availabilityBusy}
+                      disabled={
+                        availabilityBusy ||
+                        (status !== 'offline' &&
+                          (technician.accountStatus === 'suspended' ||
+                            technician.verificationStatus !== 'verified'))
+                      }
                       onClick={() => void handleAvailabilityChange(status)}
                       className={`px-3 py-2 rounded-xl text-xs font-semibold capitalize transition-colors min-h-[42px] inline-flex items-center justify-center text-center disabled:opacity-60 ${
                         active
@@ -617,9 +662,12 @@ export const TechnicianDashboard: React.FC = () => {
               </p>
             </button>
             <div className="fixnow-glass-card rounded-2xl p-5">
-              <p className="text-xs font-medium text-slate-600">Estimated Earnings</p>
+              <p className="text-xs font-medium text-slate-600">Recorded Service Value</p>
               <p className="font-display text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-                {formatPKR(estimatedEarnings)}
+                {formatPKR(recordedServiceValue)}
+              </p>
+              <p className="text-[10px] leading-relaxed text-slate-500 mt-1">
+                Sum of loaded completed-job records; payout and settlement are not tracked.
               </p>
             </div>
           </section>
@@ -878,11 +926,14 @@ export const TechnicianDashboard: React.FC = () => {
             </div>
           )}
 
-          {technician.verificationStatus !== 'verified' && (
+          {(technician.verificationStatus !== 'verified' ||
+            technician.accountStatus === 'suspended') && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <span>
-                Your profile is currently <strong className="capitalize">{technician.verificationStatus}</strong>. Only verified technicians can submit rate offers or accept jobs.
+                {technician.accountStatus === 'suspended'
+                  ? 'Your account is suspended. You cannot send offers or accept new jobs.'
+                  : <>Your verification is <strong className="capitalize">{technician.verificationStatus}</strong>. Only active, verified technicians can submit rate offers or accept jobs.</>}
               </span>
             </div>
           )}
@@ -1545,17 +1596,28 @@ export const TechnicianDashboard: React.FC = () => {
                   Your 13-digit CNIC is verified privately by FixNow administrators and never shown in full to customers.
                 </p>
               </div>
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-semibold capitalize ${
-                  technician.verificationStatus === 'verified'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : technician.verificationStatus === 'pending'
-                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                      : 'bg-rose-50 text-rose-800 border border-rose-200'
-                }`}
-              >
-                {technician.verificationStatus}
-              </span>
+              <div className="flex flex-wrap gap-2">
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-semibold capitalize ${
+                    technician.verificationStatus === 'verified'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : technician.verificationStatus === 'pending'
+                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                        : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  }`}
+                >
+                  Verification: {technician.verificationStatus}
+                </span>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-semibold capitalize ${
+                    technician.accountStatus === 'suspended'
+                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                      : 'bg-slate-50 text-slate-700 border border-slate-200'
+                  }`}
+                >
+                  Account: {technician.accountStatus || 'active'}
+                </span>
+              </div>
             </div>
 
             {cnicFeedback && (
@@ -1699,10 +1761,26 @@ export const TechnicianDashboard: React.FC = () => {
         <TechnicianNotificationsScreen
           notifications={userNotifications}
           unreadCount={unreadCount}
+          loading={notificationLoading}
+          error={notificationError}
+          onDismissError={clearNotificationError}
           onMarkRead={markNotificationRead}
           onMarkAllRead={markAllNotificationsRead}
           onDelete={deleteNotification}
           onOpenNotification={handleOpenTechnicianNotification}
+        />
+      )}
+
+      {activeTab === 'messages' && (
+        <TechnicianMessagesScreen
+          technicianId={technician.id}
+          assignedJobs={assignedJobs}
+          refreshVersion={messagesRefreshVersion}
+          onUnreadCountChange={setMessageUnreadCount}
+          onOpenConversation={(booking, existingConversationId) => {
+            setConversationBookingId(booking.id);
+            setConversationId(existingConversationId);
+          }}
         />
       )}
 
@@ -1732,6 +1810,18 @@ export const TechnicianDashboard: React.FC = () => {
           setActiveTab('navigate');
         }}
       />
+      {conversationBooking && (
+        <BookingConversationModal
+          booking={conversationBooking}
+          viewerRole="technician"
+          expectedConversationId={conversationId}
+          onClose={() => {
+            setConversationBookingId(null);
+            setConversationId(undefined);
+            setMessagesRefreshVersion((version) => version + 1);
+          }}
+        />
+      )}
     </AppShell>
   );
 };

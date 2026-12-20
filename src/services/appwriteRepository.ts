@@ -1,4 +1,4 @@
-import { ExecutionMethod, ID, Permission, Query, Role } from 'appwrite';
+import { ExecutionMethod, ID, Query } from 'appwrite';
 import { HOME_SERVICE_CATEGORIES } from '../data/servicesCatalog';
 import {
   APPWRITE_IDS,
@@ -10,6 +10,9 @@ import {
 } from '../lib/appwrite';
 import { rankTechniciansWithMinHeap } from '../routing/technicianMatcher';
 import {
+  AccountStatus,
+  AdminBookingDetails,
+  AdminBookingSummary,
   AdminActionRecord,
   AdminUser,
   AppNotification,
@@ -39,7 +42,6 @@ import {
 import { formatCnicInput, isValidCnic } from '../utils/cnic';
 import {
   calculateHaversineKm,
-  formatDistanceKm,
   NEARBY_OFFER_RADIUS_KM,
   scoreFromDistanceKm,
 } from '../utils/geo';
@@ -54,8 +56,80 @@ export interface FixNowDatabaseState {
   reviews: ServiceReview[];
   notifications: AppNotification[];
   adminActions: AdminActionRecord[];
+  dashboardPages: Record<AdminDashboardPageKey, DashboardPageInfo>;
   activeUserId: string | null;
 }
+
+export type AdminDashboardPageKey = 'requests' | 'history' | 'adminActions';
+
+export interface DashboardPageInfo {
+  total: number;
+  loaded: number;
+  hasMore: boolean;
+  cursor: string | null;
+}
+
+export interface AdminTechnicianPageFilters {
+  cursor?: string;
+  limit: number;
+  query: string;
+  verificationStatus: 'all' | 'pending' | 'verified' | 'rejected';
+  accountStatus: 'all' | AccountStatus;
+}
+
+export interface AdminTechnicianPage {
+  technicians: Technician[];
+  hasMore: boolean;
+  nextCursor?: string;
+  error?: string;
+}
+
+export interface AdminBookingFilters {
+  cursor?: string;
+  limit: number;
+  search: string;
+  status:
+    | 'all'
+    | 'active'
+    | 'urgent'
+    | 'submitted'
+    | 'searching'
+    | 'assigned'
+    | 'travelling'
+    | 'arrived'
+    | 'estimate_submitted'
+    | 'estimate_approved'
+    | 'in_progress'
+    | 'completed'
+    | 'cancelled';
+  categoryId: 'all' | ServiceCategoryId;
+  technicianId: string;
+}
+
+export interface AdminBookingPage {
+  bookings: AdminBookingSummary[];
+  hasMore: boolean;
+  nextCursor?: string;
+  limited?: boolean;
+  error?: string;
+}
+
+export type AdminDashboardPage =
+  | {
+      collection: 'requests';
+      items: ServiceRequest[];
+      pageInfo: DashboardPageInfo;
+    }
+  | {
+      collection: 'history';
+      items: ServiceHistoryRecord[];
+      pageInfo: DashboardPageInfo;
+    }
+  | {
+      collection: 'adminActions';
+      items: AdminActionRecord[];
+      pageInfo: DashboardPageInfo;
+    };
 
 export interface SubmitReviewInput {
   requestId: string;
@@ -142,6 +216,11 @@ export function getEmptyDatabaseState(): FixNowDatabaseState {
     reviews: [],
     notifications: [],
     adminActions: [],
+    dashboardPages: {
+      requests: { total: 0, loaded: 0, hasMore: false, cursor: null },
+      history: { total: 0, loaded: 0, hasMore: false, cursor: null },
+      adminActions: { total: 0, loaded: 0, hasMore: false, cursor: null },
+    },
     activeUserId: null,
   };
 }
@@ -208,6 +287,7 @@ interface AppwriteProfileRow {
   phone: string;
   avatarUrl?: string | null;
   role: UserRole;
+  accountStatus?: AccountStatus | null;
   area?: string;
   addressLine?: string;
   locationJson?: string | null;
@@ -353,6 +433,7 @@ export interface AppwriteNotificationRow {
   category?: NotificationCategory | null;
   eventType?: NotificationEventType | null;
   relatedRequestId?: string | null;
+  conversationId?: string | null;
   assignmentId?: string | null;
   actionRoute?: NotificationActionRoute | null;
   dedupeKey?: string | null;
@@ -366,6 +447,7 @@ interface AppwriteAdminActionRow {
   adminId: string;
   actionType: AdminActionRecord['actionType'];
   targetUserId?: string | null;
+  targetRecordId?: string | null;
   targetName?: string;
   summary?: string;
   reversible?: boolean;
@@ -409,6 +491,8 @@ function mapUserRow(
   addresses?: CustomerAddress[]
 ): AppUser {
   const location = safeJsonParse<GeoLocation | undefined>(p.locationJson, undefined);
+  const accountStatus: AccountStatus =
+    p.accountStatus === 'suspended' ? 'suspended' : 'active';
   const base = {
     id: p.userId,
     fullName: p.fullName,
@@ -418,9 +502,11 @@ function mapUserRow(
     profilePicture: p.avatarUrl ?? undefined,
     location,
     createdAt: p.createdAt || p.$createdAt || new Date().toISOString(),
+    accountStatus,
   };
 
   if (p.role === 'technician') {
+    const legacySuspended = techRow?.verificationStatus === 'suspended';
     const tech: Technician = {
       ...base,
       role: 'technician',
@@ -432,7 +518,11 @@ function mapUserRow(
       experienceYears: techRow?.experienceYears ?? 0,
       hourlyRate: techRow?.hourlyRate ?? 1200,
       availability: techRow?.availability ?? 'offline',
-      verificationStatus: techRow?.verificationStatus ?? 'pending',
+      verificationStatus: legacySuspended
+        ? 'verified'
+        : techRow?.verificationStatus ?? 'pending',
+      accountStatus:
+        base.accountStatus === 'suspended' || legacySuspended ? 'suspended' : 'active',
       reliabilityScore: techRow?.reliabilityScore ?? 85,
       completedJobsCount: techRow?.completedJobsCount ?? 0,
       rating: Number(techRow?.rating ?? 0),
@@ -577,6 +667,7 @@ export function mapNotificationRow(row: AppwriteNotificationRow): AppNotificatio
     category: row.category ?? undefined,
     eventType: row.eventType ?? undefined,
     requestId: row.relatedRequestId ?? undefined,
+    conversationId: row.conversationId ?? undefined,
     assignmentId: row.assignmentId ?? undefined,
     actionRoute: row.actionRoute ?? undefined,
     dedupeKey: row.dedupeKey ?? undefined,
@@ -590,7 +681,7 @@ function mapAdminActionRow(row: AppwriteAdminActionRow): AdminActionRecord {
     id: row.$id,
     adminId: row.adminId,
     actionType: row.actionType,
-    targetId: row.targetUserId ?? '',
+    targetId: row.targetUserId ?? row.targetRecordId ?? '',
     targetName: row.targetName || '',
     summary: row.summary || '',
     reversible: Boolean(row.reversible),
@@ -602,7 +693,7 @@ function mapAdminActionRow(row: AppwriteAdminActionRow): AdminActionRecord {
   };
 }
 
-async function callOperationsFunction<T = Record<string, unknown>>(
+export async function callOperationsFunction<T = Record<string, unknown>>(
   action: string,
   payload: Record<string, unknown> = {}
 ): Promise<T & { ok?: boolean; error?: string }> {
@@ -624,43 +715,18 @@ async function callOperationsFunction<T = Record<string, unknown>>(
   return parsed;
 }
 
-async function dispatchCloudNotification(payload: {
-  id?: string;
-  userId: string;
-  targetRole: UserRole;
-  title: string;
-  message: string;
-  type: 'info' | 'success' | 'warning';
-  category: NotificationCategory;
-  eventType: NotificationEventType;
-  requestId?: string;
-  assignmentId?: string;
-  actionRoute?: NotificationActionRoute;
-  dedupeKey?: string;
-}): Promise<void> {
+async function dispatchCloudNotification(
+  action: 'notify_technician_approaching' | 'notify_appointment_reminder',
+  payload: { requestId: string; distanceMeters?: number }
+): Promise<void> {
   if (!isAppwriteConfigured) return;
   try {
-    const res = await callOperationsFunction('dispatch_notification', payload);
-    if (res.ok && typeof window !== 'undefined') {
+    const res = await callOperationsFunction<{ notification?: AppwriteNotificationRow }>(action, payload);
+    if (res.ok && res.notification && typeof window !== 'undefined') {
       const account = getAccount();
       const me = await account.get().catch(() => null);
-      if (me?.$id === payload.userId) {
-        triggerForegroundBrowserAlert({
-          id: payload.id || `ntf_${Date.now()}`,
-          userId: payload.userId,
-          targetRole: payload.targetRole,
-          title: payload.title,
-          message: payload.message,
-          type: payload.type,
-          category: payload.category,
-          eventType: payload.eventType,
-          requestId: payload.requestId,
-          assignmentId: payload.assignmentId,
-          actionRoute: payload.actionRoute,
-          dedupeKey: payload.dedupeKey,
-          read: false,
-          createdAt: new Date().toISOString(),
-        });
+      if (me?.$id === res.notification.userId) {
+        triggerForegroundBrowserAlert(mapNotificationRow(res.notification));
       }
     }
   } catch {
@@ -718,8 +784,22 @@ export async function fetchWorkspaceSnapshot(activeUserId: string): Promise<FixN
   const tablesDB = getTablesDB();
   const dbId = APPWRITE_IDS.databaseId;
 
+  const directoryRes = await callOperationsFunction<{
+    profiles?: AppwriteProfileRow[];
+    technicianProfiles?: AppwriteTechnicianRow[];
+  }>('get_workspace_directory', {});
+  if (!directoryRes.ok) {
+    throw new Error(directoryRes.error || 'Could not load the FixNow workspace directory.');
+  }
+  if (!Array.isArray(directoryRes.profiles) || !Array.isArray(directoryRes.technicianProfiles)) {
+    throw new Error('The FixNow workspace directory returned an invalid response.');
+  }
+  const activeProfile = directoryRes.profiles.find((profile) => profile.userId === activeUserId);
+  if (!activeProfile) {
+    throw new Error('Your FixNow profile could not be found in the workspace.');
+  }
+
   const [
-    directoryRes,
     addressesRes,
     requestsRes,
     assignmentsRes,
@@ -728,66 +808,47 @@ export async function fetchWorkspaceSnapshot(activeUserId: string): Promise<FixN
     notificationsRes,
     adminActionsRes,
   ] = await Promise.all([
-    callOperationsFunction<{
-      profiles?: AppwriteProfileRow[];
-      technicianProfiles?: AppwriteTechnicianRow[];
-    }>('get_workspace_directory', {}).catch(() => ({
-      profiles: [] as AppwriteProfileRow[],
-      technicianProfiles: [] as AppwriteTechnicianRow[],
-    })),
-    tablesDB
-      .listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.customerAddresses,
-        queries: [Query.equal('userId', activeUserId), Query.orderDesc('isDefault'), Query.limit(50)],
-      })
-      .catch(() => ({ rows: [] })),
-    tablesDB
-      .listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.serviceRequests,
-        queries: [Query.orderDesc('createdAt'), Query.limit(200)],
-      })
-      .catch(() => ({ rows: [] })),
-    tablesDB
-      .listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.jobAssignments,
-        queries: [Query.orderDesc('createdAt'), Query.limit(300)],
-      })
-      .catch(() => ({ rows: [] })),
-    tablesDB
-      .listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.serviceReviews,
-        queries: [Query.orderDesc('createdAt'), Query.limit(200)],
-      })
-      .catch(() => ({ rows: [] })),
-    tablesDB
-      .listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.serviceHistory,
-        queries: [Query.orderDesc('completedAt'), Query.limit(200)],
-      })
-      .catch(() => ({ rows: [] })),
-    tablesDB
-      .listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.notifications,
-        queries: [
-          Query.equal('userId', activeUserId),
-          Query.orderDesc('createdAt'),
-          Query.limit(200),
-        ],
-      })
-      .catch(() => ({ rows: [] })),
-    tablesDB
-      .listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.adminActions,
-        queries: [Query.orderDesc('createdAt'), Query.limit(200)],
-      })
-      .catch(() => ({ rows: [] })),
+    tablesDB.listRows({
+      databaseId: dbId,
+      tableId: APPWRITE_IDS.tables.customerAddresses,
+      queries: [Query.equal('userId', activeUserId), Query.orderDesc('isDefault'), Query.limit(50)],
+    }),
+    tablesDB.listRows({
+      databaseId: dbId,
+      tableId: APPWRITE_IDS.tables.serviceRequests,
+      queries: [Query.orderDesc('createdAt'), Query.limit(100)],
+    }),
+    tablesDB.listRows({
+      databaseId: dbId,
+      tableId: APPWRITE_IDS.tables.jobAssignments,
+      queries: [Query.orderDesc('createdAt'), Query.limit(300)],
+    }),
+    tablesDB.listRows({
+      databaseId: dbId,
+      tableId: APPWRITE_IDS.tables.serviceReviews,
+      queries: [Query.orderDesc('createdAt'), Query.limit(200)],
+    }),
+    tablesDB.listRows({
+      databaseId: dbId,
+      tableId: APPWRITE_IDS.tables.serviceHistory,
+      queries: [Query.orderDesc('completedAt'), Query.limit(100)],
+    }),
+    tablesDB.listRows({
+      databaseId: dbId,
+      tableId: APPWRITE_IDS.tables.notifications,
+      queries: [
+        Query.equal('userId', activeUserId),
+        Query.orderDesc('createdAt'),
+        Query.limit(200),
+      ],
+    }),
+    activeProfile.role === 'admin'
+      ? tablesDB.listRows({
+          databaseId: dbId,
+          tableId: APPWRITE_IDS.tables.adminActions,
+          queries: [Query.orderDesc('createdAt'), Query.limit(100)],
+        })
+      : Promise.resolve({ rows: [], total: 0 }),
   ]);
 
   const techMap = new Map<string, AppwriteTechnicianRow>();
@@ -834,7 +895,78 @@ export async function fetchWorkspaceSnapshot(activeUserId: string): Promise<FixN
     reviews,
     notifications,
     adminActions,
+    dashboardPages: {
+      requests: {
+        total: requestsRes.total,
+        loaded: requestsRes.rows.length,
+        hasMore: requestsRes.rows.length < requestsRes.total,
+        cursor: requestsRes.rows[requestsRes.rows.length - 1]?.$id ?? null,
+      },
+      history: {
+        total: historyRes.total,
+        loaded: historyRes.rows.length,
+        hasMore: historyRes.rows.length < historyRes.total,
+        cursor: historyRes.rows[historyRes.rows.length - 1]?.$id ?? null,
+      },
+      adminActions: {
+        total: adminActionsRes.total,
+        loaded: adminActionsRes.rows.length,
+        hasMore: adminActionsRes.rows.length < adminActionsRes.total,
+        cursor: adminActionsRes.rows[adminActionsRes.rows.length - 1]?.$id ?? null,
+      },
+    },
     activeUserId,
+  };
+}
+
+export async function fetchNextAdminDashboardPage(
+  collection: AdminDashboardPageKey,
+  cursor: string,
+  alreadyLoaded: number
+): Promise<AdminDashboardPage> {
+  const tablesDB = getTablesDB();
+  const databaseId = APPWRITE_IDS.databaseId;
+  const tableId =
+    collection === 'requests'
+      ? APPWRITE_IDS.tables.serviceRequests
+      : collection === 'history'
+        ? APPWRITE_IDS.tables.serviceHistory
+        : APPWRITE_IDS.tables.adminActions;
+  const orderColumn = collection === 'history' ? 'completedAt' : 'createdAt';
+  const response = await tablesDB.listRows({
+    databaseId,
+    tableId,
+    queries: [Query.orderDesc(orderColumn), Query.limit(100), Query.cursorAfter(cursor)],
+  });
+  const pageInfo: DashboardPageInfo = {
+    total: response.total,
+    loaded: alreadyLoaded + response.rows.length,
+    hasMore:
+      response.rows.length > 0 &&
+      alreadyLoaded + response.rows.length < response.total,
+    cursor: response.rows[response.rows.length - 1]?.$id ?? cursor,
+  };
+
+  if (collection === 'requests') {
+    return {
+      collection,
+      items: (response.rows as unknown as AppwriteRequestRow[]).map((row) =>
+        mapRequestRow(row)
+      ),
+      pageInfo,
+    };
+  }
+  if (collection === 'history') {
+    return {
+      collection,
+      items: (response.rows as unknown as AppwriteHistoryRow[]).map(mapHistoryRow),
+      pageInfo,
+    };
+  }
+  return {
+    collection,
+    items: (response.rows as unknown as AppwriteAdminActionRow[]).map(mapAdminActionRow),
+    pageInfo,
   };
 }
 
@@ -864,7 +996,14 @@ export const appwriteRepository = {
       await account.createEmailPasswordSession({ email: trimmedEmail, password });
 
       const authUser = await account.get();
-      const profile = await fetchUserProfileById(authUser.$id);
+      let profile = await fetchUserProfileById(authUser.$id);
+      if (!profile) {
+        const bootstrap = await callOperationsFunction('register_profile', {
+          role: 'admin',
+          fullName: authUser.name,
+        });
+        if (bootstrap.ok) profile = await fetchUserProfileById(authUser.$id);
+      }
       if (!profile) {
         await account.deleteSession({ sessionId: 'current' }).catch(() => undefined);
         return { error: 'Account profile was not found. Please register again or contact support.' };
@@ -880,6 +1019,23 @@ export const appwriteRepository = {
       return { user: profile };
     } catch (err) {
       return { error: toSafeErrorMessage(err, 'Unable to sign in right now.') };
+    }
+  },
+
+  async deleteCustomerAddress(
+    customerId: string,
+    addressId: string
+  ): Promise<{ error?: string }> {
+    try {
+      const me = await getAccount().get();
+      if (me.$id !== customerId) return { error: 'You may only delete your own address.' };
+      const result = await callOperationsFunction('delete_customer_address', { addressId });
+      if (!result.ok) {
+        return { error: result.error || 'Could not delete address.' };
+      }
+      return {};
+    } catch (err) {
+      return { error: toSafeErrorMessage(err, 'Could not delete address.') };
     }
   },
 
@@ -1145,36 +1301,9 @@ export const appwriteRepository = {
       if (adminExists) {
         return { error: 'An administrator account already exists. Please sign in instead.' };
       }
-
-      const account = getAccount();
-      const trimmedEmail = input.email.trim().toLowerCase();
-      await account.deleteSession({ sessionId: 'current' }).catch(() => undefined);
-
-      const authUser = await account.create({
-        userId: ID.unique(),
-        email: trimmedEmail,
-        password: input.password,
-        name: input.fullName.trim(),
-      });
-      await account.createEmailPasswordSession({ email: trimmedEmail, password: input.password });
-
-      const regRes = await callOperationsFunction('register_profile', {
-        role: 'admin',
-        fullName: input.fullName.trim(),
-        email: trimmedEmail,
-        phone: input.phone.trim(),
-        area: input.area.trim(),
-        department: input.department.trim() || 'Operations & Quality',
-        location: input.location || null,
-      });
-
-      if (!regRes.ok) {
-        return { error: regRes.error || 'Could not initialize administrator account.' };
-      }
-
-      await account.createVerification({ url: getAuthRedirectUrl('verify') }).catch(() => undefined);
-      const profile = await fetchUserProfileById(authUser.$id);
-      return { user: (profile as AdminUser | null) ?? undefined };
+      return {
+        error: 'The first administrator must be provisioned by an authorized FixNow operator. Please contact operations.',
+      };
     } catch (err) {
       return { error: toSafeErrorMessage(err, 'Could not create administrator account.') };
     }
@@ -1204,12 +1333,11 @@ export const appwriteRepository = {
     if (!updates.area.trim()) {
       return { error: 'Please enter your city and service area.' };
     }
+    if (userId !== currentUser.id) {
+      return { error: 'You may only update your own profile.' };
+    }
 
     try {
-      const tablesDB = getTablesDB();
-      const dbId = APPWRITE_IDS.databaseId;
-      const now = new Date().toISOString();
-
       let nextPicture: string | null = currentUser.profilePicture ?? null;
       if (updates.profilePicture === null) {
         nextPicture = null;
@@ -1217,23 +1345,15 @@ export const appwriteRepository = {
         nextPicture = await ensureUploadedImageUrl(updates.profilePicture, 'avatar', userId);
       }
 
-      const profileRowId = makeAppwriteId('prf', userId);
-      await tablesDB.updateRow({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.profiles,
-        rowId: profileRowId,
-        data: {
-          fullName: updates.fullName.trim(),
-          phone: updates.phone.trim(),
-          area: updates.area.trim(),
-          ...(currentUser.role === 'customer'
-            ? { addressLine: updates.addressLine ?? currentUser.addressLine ?? '' }
-            : {}),
-          avatarUrl: nextPicture,
-          updatedAt: now,
-        },
-      });
-
+      const profileUpdates: Record<string, unknown> = {
+        fullName: updates.fullName.trim(),
+        phone: updates.phone.trim(),
+        area: updates.area.trim(),
+        profilePicture: nextPicture,
+      };
+      if (currentUser.role === 'customer') {
+        profileUpdates.addressLine = updates.addressLine ?? currentUser.addressLine ?? '';
+      }
       if (currentUser.role === 'technician') {
         const nextCnic =
           updates.cnicNumber !== undefined
@@ -1251,23 +1371,21 @@ export const appwriteRepository = {
           nextCnicImage = await ensureUploadedImageUrl(updates.cnicImage, 'cnic', userId);
         }
 
-        const techRowId = makeAppwriteId('tch', userId);
-        await tablesDB.updateRow({
-          databaseId: dbId,
-          tableId: APPWRITE_IDS.tables.technicianProfiles,
-          rowId: techRowId,
-          data: {
-            fullName: updates.fullName.trim(),
-            phone: updates.phone.trim(),
-            bio: updates.bio ?? currentUser.bio,
-            hourlyRate: Math.max(500, Math.round(updates.hourlyRate ?? currentUser.hourlyRate)),
-            cnic: nextCnic,
-            cnicImageUrl: nextCnicImage,
-            updatedAt: now,
-          },
-        });
+        profileUpdates.bio = updates.bio ?? currentUser.bio;
+        profileUpdates.hourlyRate = Math.max(500, Math.round(updates.hourlyRate ?? currentUser.hourlyRate));
+        if (nextCnic !== currentUser.cnicNumber || nextCnicImage !== currentUser.cnicImage) {
+          const verificationRes = await callOperationsFunction('submit_cnic_verification', {
+            cnicNumber: nextCnic,
+            cnicImage: nextCnicImage,
+          });
+          if (!verificationRes.ok) {
+            return { error: verificationRes.error || 'Could not submit identity changes for review.' };
+          }
+        }
       }
 
+      const profileRes = await callOperationsFunction('update_profile', profileUpdates);
+      if (!profileRes.ok) return { error: profileRes.error || 'Could not update profile.' };
       const updated = await fetchUserProfileById(userId);
       return { user: updated ?? undefined };
     } catch (err) {
@@ -1280,21 +1398,16 @@ export const appwriteRepository = {
     profilePicture: string | null
   ): Promise<{ user?: AppUser; error?: string }> {
     try {
-      const tablesDB = getTablesDB();
+      const me = await getAccount().get();
+      if (me.$id !== userId) return { error: 'You may only update your own profile photo.' };
       const uploadedUrl =
         profilePicture === null
           ? null
           : await ensureUploadedImageUrl(profilePicture, 'avatar', userId);
-
-      await tablesDB.updateRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.profiles,
-        rowId: makeAppwriteId('prf', userId),
-        data: {
-          avatarUrl: uploadedUrl,
-          updatedAt: new Date().toISOString(),
-        },
+      const updateRes = await callOperationsFunction('update_profile', {
+        profilePicture: uploadedUrl,
       });
+      if (!updateRes.ok) return { error: updateRes.error || 'Could not update profile photo.' };
       const updated = await fetchUserProfileById(userId);
       return { user: updated ?? undefined };
     } catch (err) {
@@ -1323,78 +1436,27 @@ export const appwriteRepository = {
     if (!city) return { error: 'Please select or enter your city.' };
 
     try {
-      const tablesDB = getTablesDB();
-      const dbId = APPWRITE_IDS.databaseId;
-      const areaValue = street.toLowerCase().includes(city.toLowerCase())
-        ? street
-        : `${street}, ${city}`;
-      const fullAddressLine = [house, areaValue].filter(Boolean).join(', ');
-      const existingCount = customer.savedAddresses?.length ?? 0;
-      const isDefault = Boolean(payload.makePrimary) || existingCount === 0;
-      const rowId = payload.id ? payload.id.slice(0, 36) : makeAppwriteId('adr');
-      const now = new Date().toISOString();
-
-      if (isDefault) {
-        const existingAddrs = await tablesDB.listRows({
-          databaseId: dbId,
-          tableId: APPWRITE_IDS.tables.customerAddresses,
-          queries: [Query.equal('userId', customer.id), Query.equal('isDefault', true)],
-        });
-        await Promise.all(
-          existingAddrs.rows.map((r) =>
-            tablesDB.updateRow({
-              databaseId: dbId,
-              tableId: APPWRITE_IDS.tables.customerAddresses,
-              rowId: r.$id,
-              data: { isDefault: false },
-            })
-          )
-        );
-      }
-
-      const savedRow = await tablesDB.upsertRow({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.customerAddresses,
-        rowId,
-        data: {
-          userId: customer.id,
-          title: payload.label.trim() || 'Other',
+      const me = await getAccount().get();
+      if (me.$id !== customer.id) return { error: 'You may only save your own address.' };
+      const saved = await callOperationsFunction<{ address?: AppwriteAddressRow }>(
+        'save_customer_address',
+        {
+          addressId: payload.id,
+          title: payload.label,
           houseOrApartment: house,
           address: street,
           city,
-          instructions: payload.instructions?.trim() || null,
-          fullAddressLine,
-          latitude: payload.location?.lat ?? null,
-          longitude: payload.location?.lng ?? null,
-          isDefault,
-          createdAt: now,
-        },
-        permissions: [
-          Permission.read(Role.user(customer.id)),
-          Permission.update(Role.user(customer.id)),
-          Permission.delete(Role.user(customer.id)),
-          Permission.read(Role.label('admin')),
-        ],
-      });
-
-      if (isDefault) {
-        await tablesDB.updateRow({
-          databaseId: dbId,
-          tableId: APPWRITE_IDS.tables.profiles,
-          rowId: makeAppwriteId('prf', customer.id),
-          data: {
-            area: areaValue,
-            addressLine: house,
-            ...(payload.location ? { locationJson: JSON.stringify(payload.location) } : {}),
-            updatedAt: now,
-          },
-        });
+          instructions: payload.instructions,
+          location: payload.location,
+          isDefault: Boolean(payload.makePrimary) || !customer.savedAddresses?.length,
+        }
+      );
+      if (!saved.ok || !saved.address) {
+        return { error: saved.error || 'Could not save address.' };
       }
 
-      const updatedCustomer = (await fetchUserProfileById(customer.id)) as Customer | null;
       return {
-        customer: updatedCustomer ?? undefined,
-        address: mapAddressRow(savedRow as unknown as AppwriteAddressRow),
+        address: mapAddressRow(saved.address),
       };
     } catch (err) {
       return { error: toSafeErrorMessage(err, 'Could not save address.') };
@@ -1438,17 +1500,15 @@ export const appwriteRepository = {
     technician: Technician,
     availability: AvailabilityStatus
   ): Promise<{ technician?: Technician; error?: string }> {
-    if (technician.verificationStatus !== 'verified' && availability === 'online') {
-      return { error: 'Account must be verified by an administrator before going Online.' };
+    if (
+      availability !== 'offline' &&
+      (technician.verificationStatus !== 'verified' || technician.accountStatus === 'suspended')
+    ) {
+      return { error: 'Only active, verified technicians can be available for assignments.' };
     }
     try {
-      const tablesDB = getTablesDB();
-      await tablesDB.updateRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.technicianProfiles,
-        rowId: makeAppwriteId('tch', technician.id),
-        data: { availability, updatedAt: new Date().toISOString() },
-      });
+      const response = await callOperationsFunction('update_technician_availability', { availability });
+      if (!response.ok) return { error: response.error || 'Could not update availability status.' };
       const updated = (await fetchUserProfileById(technician.id)) as Technician | null;
       return { technician: updated ?? undefined };
     } catch (err) {
@@ -1464,20 +1524,10 @@ export const appwriteRepository = {
       return { error: 'Valid latitude and longitude coordinates are required.' };
     }
     try {
-      const tablesDB = getTablesDB();
-      const nextLoc: GeoLocation = {
-        ...location,
-        updatedAt: location.updatedAt || new Date().toISOString(),
-      };
-      await tablesDB.updateRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.profiles,
-        rowId: makeAppwriteId('prf', userId),
-        data: {
-          locationJson: JSON.stringify(nextLoc),
-          updatedAt: new Date().toISOString(),
-        },
-      });
+      const me = await getAccount().get();
+      if (me.$id !== userId) return { error: 'You may only update your own location.' };
+      const response = await callOperationsFunction('update_user_location', { location });
+      if (!response.ok) return { error: response.error || 'Could not save location.' };
       const updated = await fetchUserProfileById(userId);
       return { user: updated ?? undefined };
     } catch (err) {
@@ -1635,6 +1685,11 @@ export const appwriteRepository = {
         const uploaded = await Promise.all(
           input.problemPhotos.slice(0, 4).map((p) => ensureUploadedImageUrl(p, 'attachment', customer.id))
         );
+        if (uploaded.some((url) => !url)) {
+          return {
+            error: 'One or more photos could not be uploaded. Please retry or remove the failed photo.',
+          };
+        }
         uploadedPhotos = uploaded.filter((u): u is string => Boolean(u));
       }
 
@@ -1883,6 +1938,134 @@ export const appwriteRepository = {
     }
   },
 
+  async listAdminBookings(filters: AdminBookingFilters): Promise<AdminBookingPage> {
+    try {
+      const response = await callOperationsFunction<{
+        bookings?: AdminBookingSummary[];
+        hasMore?: boolean;
+        nextCursor?: string | null;
+        limited?: boolean;
+      }>('admin_list_bookings', { ...filters });
+      if (!response.ok) {
+        return {
+          bookings: [],
+          hasMore: false,
+          error: response.error || 'Could not load bookings.',
+        };
+      }
+      if (!Array.isArray(response.bookings)) {
+        return {
+          bookings: [],
+          hasMore: false,
+          error: 'The booking list returned an invalid response.',
+        };
+      }
+      return {
+        bookings: response.bookings,
+        hasMore: Boolean(response.hasMore),
+        nextCursor: response.nextCursor || undefined,
+        limited: Boolean(response.limited),
+      };
+    } catch (err) {
+      return {
+        bookings: [],
+        hasMore: false,
+        error: toSafeErrorMessage(err, 'Could not load bookings.'),
+      };
+    }
+  },
+
+  async getAdminBookingDetails(
+    requestId: string
+  ): Promise<{ booking?: AdminBookingDetails; error?: string }> {
+    try {
+      const response = await callOperationsFunction<{ booking?: AdminBookingDetails }>(
+        'admin_get_booking_details',
+        { requestId }
+      );
+      if (!response.ok) {
+        return { error: response.error || 'Could not load booking details.' };
+      }
+      if (!response.booking || response.booking.id !== requestId) {
+        return { error: 'The booking details response was invalid.' };
+      }
+      return { booking: response.booking };
+    } catch (err) {
+      return { error: toSafeErrorMessage(err, 'Could not load booking details.') };
+    }
+  },
+
+  async cancelAdminBooking(
+    requestId: string,
+    reason: string
+  ): Promise<{ ok?: boolean; error?: string }> {
+    try {
+      const response = await callOperationsFunction('admin_cancel_booking', {
+        requestId,
+        reason: reason.trim(),
+      });
+      if (!response.ok) return { error: response.error || 'Could not cancel this booking.' };
+      return { ok: true };
+    } catch (err) {
+      return { error: toSafeErrorMessage(err, 'Could not cancel this booking.') };
+    }
+  },
+
+  async reassignAdminBooking(
+    requestId: string,
+    technicianId: string,
+    reason: string
+  ): Promise<{ ok?: boolean; error?: string }> {
+    try {
+      const response = await callOperationsFunction('admin_reassign_booking', {
+        requestId,
+        technicianId,
+        reason: reason.trim(),
+      });
+      if (!response.ok) return { error: response.error || 'Could not offer this booking.' };
+      return { ok: true };
+    } catch (err) {
+      return { error: toSafeErrorMessage(err, 'Could not offer this booking.') };
+    }
+  },
+
+  async listAdminTechnicians(
+    filters: AdminTechnicianPageFilters
+  ): Promise<AdminTechnicianPage> {
+    try {
+      const response = await callOperationsFunction<{
+        technicians?: Technician[];
+        hasMore?: boolean;
+        nextCursor?: string | null;
+      }>('admin_list_technicians', { ...filters });
+      if (!response.ok) {
+        return {
+          technicians: [],
+          hasMore: false,
+          error: response.error || 'Could not load technicians.',
+        };
+      }
+      if (!Array.isArray(response.technicians)) {
+        return {
+          technicians: [],
+          hasMore: false,
+          error: 'The technician list returned an invalid response.',
+        };
+      }
+      return {
+        technicians: response.technicians,
+        hasMore: Boolean(response.hasMore),
+        nextCursor: response.nextCursor || undefined,
+      };
+    } catch (err) {
+      return {
+        technicians: [],
+        hasMore: false,
+        error: toSafeErrorMessage(err, 'Could not load technicians.'),
+      };
+    }
+  },
+
   async undoLastAdminAction(): Promise<{
     targetName?: string;
     restoredState?: string;
@@ -1903,56 +2086,48 @@ export const appwriteRepository = {
     }
   },
 
-  async markNotificationRead(notificationId: string, userId: string): Promise<void> {
-    if (!isAppwriteConfigured || !userId) return;
+  async markNotificationRead(
+    notificationId: string,
+    userId: string
+  ): Promise<{ error?: string }> {
+    if (!isAppwriteConfigured || !userId) {
+      return { error: 'Sign in to update notifications.' };
+    }
     try {
-      const tablesDB = getTablesDB();
-      await tablesDB.updateRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.notifications,
-        rowId: notificationId,
-        data: { isRead: true },
-      });
-    } catch {
-      // Ignore permission/missing errors
+      const result = await callOperationsFunction('mark_notification_read', { notificationId });
+      if (!result.ok) return { error: result.error || 'Could not mark notification as read.' };
+      return {};
+    } catch (err) {
+      return { error: toSafeErrorMessage(err, 'Could not mark notification as read.') };
     }
   },
 
-  async markAllNotificationsRead(userId: string): Promise<void> {
-    if (!isAppwriteConfigured || !userId) return;
+  async markAllNotificationsRead(userId: string): Promise<{ error?: string }> {
+    if (!isAppwriteConfigured || !userId) {
+      return { error: 'Sign in to update notifications.' };
+    }
     try {
-      const tablesDB = getTablesDB();
-      const unread = await tablesDB.listRows({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.notifications,
-        queries: [Query.equal('userId', userId), Query.equal('isRead', false), Query.limit(100)],
-      });
-      await Promise.all(
-        unread.rows.map((row) =>
-          tablesDB.updateRow({
-            databaseId: APPWRITE_IDS.databaseId,
-            tableId: APPWRITE_IDS.tables.notifications,
-            rowId: row.$id,
-            data: { isRead: true },
-          })
-        )
-      );
-    } catch {
-      // Ignore
+      const result = await callOperationsFunction('mark_all_notifications_read', {});
+      if (!result.ok) return { error: result.error || 'Could not mark notifications as read.' };
+      return {};
+    } catch (err) {
+      return { error: toSafeErrorMessage(err, 'Could not mark notifications as read.') };
     }
   },
 
-  async deleteNotification(notificationId: string, userId: string): Promise<void> {
-    if (!isAppwriteConfigured || !userId) return;
+  async deleteNotification(
+    notificationId: string,
+    userId: string
+  ): Promise<{ error?: string }> {
+    if (!isAppwriteConfigured || !userId) {
+      return { error: 'Sign in to delete notifications.' };
+    }
     try {
-      const tablesDB = getTablesDB();
-      await tablesDB.deleteRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.notifications,
-        rowId: notificationId,
-      });
-    } catch {
-      // Ignore
+      const result = await callOperationsFunction('delete_notification', { notificationId });
+      if (!result.ok) return { error: result.error || 'Could not delete notification.' };
+      return {};
+    } catch (err) {
+      return { error: toSafeErrorMessage(err, 'Could not delete notification.') };
     }
   },
 
@@ -1960,23 +2135,10 @@ export const appwriteRepository = {
     req: ServiceRequest,
     distanceMeters: number
   ): Promise<void> {
-    if (req.status !== 'travelling' || !req.assignedTechnicianId) return;
-    const formattedDist =
-      distanceMeters < 1000
-        ? `${Math.max(25, Math.round(distanceMeters))} m`
-        : formatDistanceKm(distanceMeters / 1000);
-
-    await dispatchCloudNotification({
-      userId: req.customerId,
-      targetRole: 'customer',
-      title: 'Technician Approaching Your Location',
-      message: `${req.assignedTechnicianName || 'Your technician'} is about ${formattedDist} away for ${req.problemName} (${req.id}).`,
-      type: 'info',
-      category: 'tracking',
-      eventType: 'technician_approaching',
+    if (req.status !== 'travelling' || !req.assignedTechnicianId || !Number.isFinite(distanceMeters)) return;
+    await dispatchCloudNotification('notify_technician_approaching', {
       requestId: req.id,
-      actionRoute: 'track_technician',
-      dedupeKey: `approaching:${req.id}`,
+      distanceMeters,
     });
   },
 
@@ -2000,21 +2162,7 @@ export const appwriteRepository = {
 
         if (!shouldRemind) return Promise.resolve();
 
-        const slotText = job.preferredSchedule?.timeSlot
-          ? ` (${job.preferredSchedule.timeSlot})`
-          : '';
-        return dispatchCloudNotification({
-          userId: technicianId,
-          targetRole: 'technician',
-          title: 'Upcoming Appointment Reminder',
-          message: `${job.problemName} for ${job.customerName} in ${job.area}${slotText} (${job.id}) is waiting for departure.`,
-          type: 'warning',
-          category: 'reminder',
-          eventType: 'appointment_reminder',
-          requestId: job.id,
-          actionRoute: 'tech_active_job',
-          dedupeKey: `appt-reminder:${job.id}:${todayIso}`,
-        });
+        return dispatchCloudNotification('notify_appointment_reminder', { requestId: job.id });
       })
     );
   },
@@ -2066,22 +2214,7 @@ export const appwriteRepository = {
   async saveFavoriteServiceIds(userId: string, serviceIds: string[]): Promise<void> {
     if (!isAppwriteConfigured || !userId) return;
     try {
-      const tablesDB = getTablesDB();
-      await tablesDB.upsertRow({
-        databaseId: APPWRITE_IDS.databaseId,
-        tableId: APPWRITE_IDS.tables.userPreferences,
-        rowId: makeAppwriteId('prf', userId),
-        data: {
-          userId,
-          favoriteServiceIds: serviceIds,
-          updatedAt: new Date().toISOString(),
-        },
-        permissions: [
-          Permission.read(Role.user(userId)),
-          Permission.update(Role.user(userId)),
-          Permission.delete(Role.user(userId)),
-        ],
-      });
+      await callOperationsFunction('save_favorite_service_ids', { serviceIds });
     } catch {
       // Ignore
     }

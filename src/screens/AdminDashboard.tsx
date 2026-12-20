@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -13,6 +13,7 @@ import {
   Eye,
   History,
   IdCard,
+  Loader2,
   MapPin,
   RotateCcw,
   Search,
@@ -35,12 +36,26 @@ import {
 import { ReviewListItem, StarRatingDisplay } from '../components/TechnicianReviewCard';
 import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
-import { formatPKR } from '../data/servicesCatalog';
+import { formatPKR, HOME_SERVICE_CATEGORIES } from '../data/servicesCatalog';
 import {
+  AdminTrackingSnapshot,
+  isAdminTrackingLocationStale,
+  subscribeAdminTracking,
+} from '../services/appwriteRealtime';
+import {
+  AdminBookingFilters,
+  AdminDashboardPageKey,
+  appwriteRepository,
+} from '../services/appwriteRepository';
+import { formatDistanceKm } from '../utils/geo';
+import {
+  AdminBookingDetails,
+  AccountStatus,
   AdminTab,
   AdminUser,
   AppNotification,
   Technician,
+  ServiceCategoryId,
   VerificationStatus,
 } from '../types/fixnow';
 
@@ -67,8 +82,14 @@ export const AdminDashboard: React.FC = () => {
     dbState,
     userNotifications,
     unreadCount,
+    workspaceLoading,
+    notificationLoading,
+    notificationError,
+    clearNotificationError,
     migrationInspection,
     setMigrationOpen,
+    loadMoreAdminDashboardData,
+    refreshState,
     performAdminTechnicianAction,
     undoLastAdminAction,
     markNotificationRead,
@@ -76,16 +97,58 @@ export const AdminDashboard: React.FC = () => {
     deleteNotification,
   } = useAuth();
   const admin = currentUser as AdminUser;
+  const dashboardReady = dbState.activeUserId === admin.id;
+  const [adminTrackingSnapshot, setAdminTrackingSnapshot] =
+    useState<AdminTrackingSnapshot | null>(null);
+  const [trackingLoading, setTrackingLoading] = useState(true);
+  const [trackingError, setTrackingError] = useState<string | null>(null);
+  const [trackingConnection, setTrackingConnection] = useState<
+    'connecting' | 'connected' | 'polling' | 'unavailable'
+  >('connecting');
+  const [pageBusy, setPageBusy] = useState<AdminDashboardPageKey | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [adminNotifFilter, setAdminNotifFilter] = useState<AdminNotifFilter>('all');
-  const [techFilter, setTechFilter] = useState<'all' | VerificationStatus>('all');
-  const [techQuery, setTechQuery] = useState('');
-  const [requestQuery, setRequestQuery] = useState('');
-  const [requestStatusFilter, setRequestStatusFilter] = useState<
-    'all' | 'active' | 'urgent' | 'completed' | 'cancelled'
+  const [techFilter, setTechFilter] = useState<
+    'all' | Exclude<VerificationStatus, 'suspended'>
   >('all');
+  const [techAccountFilter, setTechAccountFilter] = useState<'all' | AccountStatus>('all');
+  const [techQuery, setTechQuery] = useState('');
+  const [techCursor, setTechCursor] = useState<string | undefined>();
+  const [techCursorHistory, setTechCursorHistory] = useState<Array<string | undefined>>([]);
+  const [techPageItems, setTechPageItems] = useState<Technician[]>([]);
+  const [techPageHasMore, setTechPageHasMore] = useState(false);
+  const [techNextCursor, setTechNextCursor] = useState<string | undefined>();
+  const [techPageLoading, setTechPageLoading] = useState(false);
+  const [techPageError, setTechPageError] = useState<string | null>(null);
+  const [techPageReload, setTechPageReload] = useState(0);
+  const [requestQuery, setRequestQuery] = useState('');
+  const [debouncedRequestQuery, setDebouncedRequestQuery] = useState('');
+  const [requestStatusFilter, setRequestStatusFilter] =
+    useState<AdminBookingFilters['status']>('all');
+  const [requestCategoryFilter, setRequestCategoryFilter] =
+    useState<'all' | ServiceCategoryId>('all');
+  const [requestTechnicianFilter, setRequestTechnicianFilter] = useState('all');
+  const [requestCursor, setRequestCursor] = useState<string | undefined>();
+  const [requestCursorHistory, setRequestCursorHistory] = useState<Array<string | undefined>>([]);
+  const [requestItems, setRequestItems] = useState<
+    Awaited<ReturnType<typeof appwriteRepository.listAdminBookings>>['bookings']
+  >([]);
+  const [requestHasMore, setRequestHasMore] = useState(false);
+  const [requestNextCursor, setRequestNextCursor] = useState<string | undefined>();
+  const [requestLimited, setRequestLimited] = useState(false);
+  const [requestLoading, setRequestLoading] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [requestReload, setRequestReload] = useState(0);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<AdminBookingDetails | null>(null);
+  const [requestDetailLoading, setRequestDetailLoading] = useState(false);
+  const [requestDetailError, setRequestDetailError] = useState<string | null>(null);
+  const [requestDetailReload, setRequestDetailReload] = useState(0);
+  const [bookingActionBusy, setBookingActionBusy] = useState(false);
+  const [bookingActionError, setBookingActionError] = useState<string | null>(null);
+  const [bookingActionSuccess, setBookingActionSuccess] = useState<string | null>(null);
   const [inspectingTechnicianId, setInspectingTechnicianId] = useState<string | null>(null);
 
   const [adminFeedback, setAdminFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -97,6 +160,158 @@ export const AdminDashboard: React.FC = () => {
   } | null>(null);
   const [actionReason, setActionReason] = useState('');
 
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedRequestQuery(requestQuery.trim()),
+      300
+    );
+    return () => window.clearTimeout(timer);
+  }, [requestQuery]);
+
+  useEffect(() => {
+    if (activeTab !== 'requests') return;
+    let active = true;
+    setRequestLoading(true);
+    setRequestError(null);
+    setRequestLimited(false);
+    void appwriteRepository
+      .listAdminBookings({
+        cursor: requestCursor,
+        limit: 25,
+        search: debouncedRequestQuery,
+        status: requestStatusFilter,
+        categoryId: requestCategoryFilter,
+        technicianId: requestTechnicianFilter,
+      })
+      .then((page) => {
+        if (!active) return;
+        if (page.error) {
+          setRequestItems([]);
+          setRequestHasMore(false);
+          setRequestNextCursor(undefined);
+          setRequestError(page.error);
+          return;
+        }
+        setRequestItems(page.bookings);
+        setRequestHasMore(page.hasMore);
+        setRequestNextCursor(page.nextCursor);
+        setRequestLimited(Boolean(page.limited));
+      })
+      .finally(() => {
+        if (active) setRequestLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    activeTab,
+    debouncedRequestQuery,
+    requestCategoryFilter,
+    requestCursor,
+    requestReload,
+    requestStatusFilter,
+    requestTechnicianFilter,
+  ]);
+
+  useEffect(() => {
+    if (!selectedRequestId) {
+      setSelectedRequest(null);
+      setRequestDetailError(null);
+      setRequestDetailLoading(false);
+      return;
+    }
+    let active = true;
+    setSelectedRequest(null);
+    setRequestDetailLoading(true);
+    setRequestDetailError(null);
+    setBookingActionError(null);
+    setBookingActionSuccess(null);
+    void appwriteRepository
+      .getAdminBookingDetails(selectedRequestId)
+      .then((result) => {
+        if (!active) return;
+        if (result.error || !result.booking) {
+          setRequestDetailError(result.error || 'Could not load booking details.');
+          return;
+        }
+        setSelectedRequest(result.booking);
+      })
+      .finally(() => {
+        if (active) setRequestDetailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestDetailReload, selectedRequestId]);
+
+  useEffect(() => {
+    setTrackingLoading(true);
+    setTrackingError(null);
+    setAdminTrackingSnapshot(null);
+    return subscribeAdminTracking({
+      onUpdate: (snapshot) => {
+        setAdminTrackingSnapshot(snapshot);
+        setTrackingLoading(false);
+        setTrackingError(null);
+      },
+      onError: (message) => {
+        setTrackingError(message);
+        setTrackingLoading(false);
+      },
+      onConnectionChange: setTrackingConnection,
+    });
+  }, [admin.id]);
+
+  useEffect(() => {
+    if (activeTab !== 'technicians') return;
+    let active = true;
+    setTechPageLoading(true);
+    setTechPageError(null);
+    setTechPageItems([]);
+    setTechPageHasMore(false);
+    setTechNextCursor(undefined);
+    void appwriteRepository
+      .listAdminTechnicians({
+        cursor: techCursor,
+        limit: 25,
+        query: techQuery,
+        verificationStatus: techFilter,
+        accountStatus: techAccountFilter,
+      })
+      .then((page) => {
+        if (!active) return;
+        if (page.error) {
+          setTechPageError(page.error);
+          return;
+        }
+        setTechPageItems(page.technicians);
+        setTechPageHasMore(page.hasMore);
+        setTechNextCursor(page.nextCursor);
+      })
+      .finally(() => {
+        if (active) setTechPageLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    activeTab,
+    techAccountFilter,
+    techCursor,
+    techFilter,
+    techPageReload,
+    techQuery,
+  ]);
+
+  const loadMorePage = async (collection: AdminDashboardPageKey) => {
+    if (pageBusy) return;
+    setPageBusy(collection);
+    setPageError(null);
+    const result = await loadMoreAdminDashboardData(collection);
+    if (result.error) setPageError(result.error);
+    setPageBusy(null);
+  };
+
   const customers = useMemo(
     () => dbState.users.filter((u) => u.role === 'customer'),
     [dbState.users]
@@ -106,8 +321,20 @@ export const AdminDashboard: React.FC = () => {
     () => dbState.users.filter((u): u is Technician => u.role === 'technician'),
     [dbState.users]
   );
+  const eligibleReassignmentTechnicians = useMemo(
+    () =>
+      technicians.filter(
+        (technician) =>
+          technician.verificationStatus === 'verified' &&
+          technician.accountStatus !== 'suspended' &&
+          technician.availability === 'online'
+      ),
+    [technicians]
+  );
 
-  const verifiedCount = technicians.filter((t) => t.verificationStatus === 'verified').length;
+  const verifiedCount = technicians.filter(
+    (t) => t.verificationStatus === 'verified' && t.accountStatus !== 'suspended'
+  ).length;
   const pendingCount = technicians.filter((t) => t.verificationStatus === 'pending').length;
 
   const activeRequests = dbState.requests.filter(
@@ -115,6 +342,13 @@ export const AdminDashboard: React.FC = () => {
   );
   const completedRequests = dbState.requests.filter((r) => r.status === 'completed');
   const urgentRequests = dbState.requests.filter((r) => r.urgency === 'urgent');
+  const requestPage = dbState.dashboardPages.requests;
+  const historyPage = dbState.dashboardPages.history;
+  const adminActionPage = dbState.dashboardPages.adminActions;
+  const trackedLocationCount = adminTrackingSnapshot?.records.length ?? 0;
+  const staleTrackedLocationCount = (adminTrackingSnapshot?.records ?? []).filter((record) =>
+    isAdminTrackingLocationStale(record.location.updatedAt)
+  ).length;
 
   const completedRevenue = useMemo(
     () => dbState.history.reduce((sum, rec) => sum + rec.finalCost, 0),
@@ -124,49 +358,21 @@ export const AdminDashboard: React.FC = () => {
   const totalReqSafe = Math.max(1, dbState.requests.length);
 
   const topUndoableAction = useMemo(
-    () => dbState.adminActions.find((a) => a.reversible && !a.undone && a.previousState) ?? null,
-    [dbState.adminActions]
+    () =>
+      dbState.adminActions.find(
+        (a) =>
+          a.adminId === admin.id &&
+          a.reversible &&
+          !a.undone &&
+          a.previousState
+      ) ?? null,
+    [admin.id, dbState.adminActions]
   );
 
-  const filteredTechnicians = technicians.filter((t) => {
-    const matchesTab = techFilter === 'all' || t.verificationStatus === techFilter;
-    const q = techQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      t.fullName.toLowerCase().includes(q) ||
-      t.email.toLowerCase().includes(q) ||
-      t.area.toLowerCase().includes(q) ||
-      (t.cnicNumber || '').toLowerCase().includes(q) ||
-      t.skills.some((s) => s.toLowerCase().includes(q));
-    return matchesTab && matchesSearch;
-  });
-
-  const filteredRequests = dbState.requests.filter((r) => {
-    const q = requestQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      r.id.toLowerCase().includes(q) ||
-      r.problemName.toLowerCase().includes(q) ||
-      r.customerName.toLowerCase().includes(q) ||
-      r.area.toLowerCase().includes(q) ||
-      (r.assignedTechnicianName?.toLowerCase().includes(q) ?? false);
-
-    if (!matchesSearch) return false;
-    if (requestStatusFilter === 'active') {
-      return r.status !== 'completed' && r.status !== 'cancelled';
-    }
-    if (requestStatusFilter === 'urgent') return r.urgency === 'urgent';
-    if (requestStatusFilter === 'completed') return r.status === 'completed';
-    if (requestStatusFilter === 'cancelled') return r.status === 'cancelled';
-    return true;
-  });
-
-  const selectedRequest = selectedRequestId
-    ? dbState.requests.find((r) => r.id === selectedRequestId) ?? null
-    : null;
-
   const inspectingTechnician = inspectingTechnicianId
-    ? technicians.find((t) => t.id === inspectingTechnicianId) ?? null
+    ? techPageItems.find((t) => t.id === inspectingTechnicianId) ??
+      technicians.find((t) => t.id === inspectingTechnicianId) ??
+      null
     : null;
 
   const inspectingTechReviews = useMemo(
@@ -179,20 +385,57 @@ export const AdminDashboard: React.FC = () => {
 
   const adminMapMarkers: GpsMapMarkerItem[] = useMemo(() => {
     const markers: GpsMapMarkerItem[] = [];
+    const trackingByTechnician = new Map<
+      string,
+      NonNullable<AdminTrackingSnapshot>['records'][number]
+    >();
+    for (const record of adminTrackingSnapshot?.records ?? []) {
+      const current = trackingByTechnician.get(record.technicianId);
+      if (!current || current.location.updatedAt < record.location.updatedAt) {
+        trackingByTechnician.set(record.technicianId, record);
+      }
+    }
+
     technicians.forEach((tech) => {
-      if (!tech.location) return;
-      markers.push({
-        id: `admin-tech-${tech.id}`,
-        kind:
-          tech.availability === 'online'
-            ? 'technician_online'
+      const tracked = trackingByTechnician.get(tech.id);
+      if (tracked) {
+        const stale = isAdminTrackingLocationStale(tracked.location.updatedAt);
+        const route = tracked.routeSession;
+        const routeStatus = route?.trackingStatus.replace('_', ' ');
+        const routeStale =
+          !route || isAdminTrackingLocationStale(route.routeUpdatedAt, Date.now(), 60_000);
+        markers.push({
+          id: `admin-tech-${tech.id}`,
+          kind: stale
+            ? 'technician_offline'
             : tech.availability === 'busy'
               ? 'technician_busy'
-              : 'technician_offline',
+              : 'technician_online',
+          position: { lat: tracked.location.lat, lng: tracked.location.lng },
+          title: tech.fullName,
+          subtitle: `${stale ? 'Stale tracking' : 'Live tracking'} · ${tech.area} · Job ${tracked.requestId}`,
+          meta: route
+            ? `${routeStale ? 'Stale route data' : routeStatus || 'Route active'}${
+                route.distanceRemaining > 0
+                  ? ` · ${formatDistanceKm(route.distanceRemaining / 1000)} remaining`
+                  : ''
+              }${route.estimatedArrival ? ` · ETA ${route.estimatedArrival}` : ''}`
+            : 'Route session unavailable',
+          updatedAt: new Date(tracked.location.updatedAt).toISOString(),
+        });
+        return;
+      }
+      if (!tech.location) return;
+      const profileLocationTime = Date.parse(tech.location.updatedAt);
+      markers.push({
+        id: `admin-tech-${tech.id}`,
+        kind: 'technician_offline',
         position: { lat: tech.location.lat, lng: tech.location.lng },
         title: tech.fullName,
-        subtitle: `${tech.area} · ${tech.verificationStatus} · ${tech.availability}`,
-        meta: `${formatPKR(tech.hourlyRate)}/visit`,
+        subtitle: `${tech.area} · Profile GPS (not live booking tracking)`,
+        meta: isAdminTrackingLocationStale(profileLocationTime)
+          ? 'Stale profile location'
+          : 'Recent profile location',
         updatedAt: tech.location.updatedAt,
       });
     });
@@ -213,7 +456,7 @@ export const AdminDashboard: React.FC = () => {
     });
 
     return markers;
-  }, [activeRequests, technicians]);
+  }, [activeRequests, adminTrackingSnapshot, technicians]);
 
   const handleTechAction = async (
     techId: string,
@@ -222,8 +465,21 @@ export const AdminDashboard: React.FC = () => {
   ) => {
     if (adminActionBusy) return;
     setAdminFeedback(null);
+    if (
+      ['reject_technician', 'suspend_technician'].includes(actionType) &&
+      !reason?.trim()
+    ) {
+      setAdminFeedback({
+        ok: false,
+        text: 'Enter a reason before rejecting or suspending a technician.',
+      });
+      return;
+    }
     setAdminActionBusy(true);
-    const targetName = technicians.find((t) => t.id === techId)?.fullName || 'Technician';
+    const targetName =
+      techPageItems.find((t) => t.id === techId)?.fullName ||
+      technicians.find((t) => t.id === techId)?.fullName ||
+      'Technician';
     const actionLabelMap: Record<typeof actionType, string> = {
       verify_technician: 'Verified technician credentials',
       reject_technician: 'Rejected technician application',
@@ -238,12 +494,83 @@ export const AdminDashboard: React.FC = () => {
       }
       setReasonTarget(null);
       setActionReason('');
+      setTechPageReload((version) => version + 1);
       setAdminFeedback({
         ok: true,
-        text: `${targetName}: ${actionLabelMap[actionType]}${reason?.trim() ? ` (${reason.trim()})` : ''}.`,
+        text: `${targetName}: ${actionLabelMap[actionType]}.`,
       });
     } finally {
       setAdminActionBusy(false);
+    }
+  };
+
+  const resetTechnicianPaging = () => {
+    setTechCursor(undefined);
+    setTechCursorHistory([]);
+  };
+
+  const handleNextTechnicianPage = () => {
+    if (!techPageHasMore || !techNextCursor || techPageLoading) return;
+    setTechCursorHistory((history) => [...history, techCursor]);
+    setTechCursor(techNextCursor);
+  };
+
+  const handlePreviousTechnicianPage = () => {
+    if (techCursorHistory.length === 0 || techPageLoading) return;
+    setTechCursor(techCursorHistory[techCursorHistory.length - 1]);
+    setTechCursorHistory((history) => history.slice(0, -1));
+  };
+
+  const resetBookingPaging = () => {
+    setRequestCursor(undefined);
+    setRequestCursorHistory([]);
+  };
+
+  const handleNextBookingPage = () => {
+    if (!requestHasMore || !requestNextCursor || requestLoading) return;
+    setRequestCursorHistory((history) => [...history, requestCursor]);
+    setRequestCursor(requestNextCursor);
+  };
+
+  const handlePreviousBookingPage = () => {
+    if (requestCursorHistory.length === 0 || requestLoading) return;
+    setRequestCursor(requestCursorHistory[requestCursorHistory.length - 1]);
+    setRequestCursorHistory((history) => history.slice(0, -1));
+  };
+
+  const handleAdminBookingAction = async (
+    action: 'cancel' | 'reassign',
+    requestId: string,
+    reason: string,
+    technicianId?: string
+  ) => {
+    if (bookingActionBusy) return;
+    setBookingActionBusy(true);
+    setBookingActionError(null);
+    setBookingActionSuccess(null);
+    try {
+      const result =
+        action === 'cancel'
+          ? await appwriteRepository.cancelAdminBooking(requestId, reason)
+          : await appwriteRepository.reassignAdminBooking(
+              requestId,
+              technicianId || '',
+              reason
+            );
+      if (result.error) {
+        setBookingActionError(result.error);
+        return;
+      }
+      setBookingActionSuccess(
+        action === 'cancel'
+          ? 'Booking cancelled and recorded in the admin action history.'
+          : 'Booking reopened with a new offer. Customer approval is still required.'
+      );
+      setRequestReload((version) => version + 1);
+      setRequestDetailReload((version) => version + 1);
+      await refreshState();
+    } finally {
+      setBookingActionBusy(false);
     }
   };
 
@@ -260,7 +587,7 @@ export const AdminDashboard: React.FC = () => {
       if (res.targetName) {
         setAdminFeedback({
           ok: true,
-          text: `Undid last administrative action — ${res.targetName} restored to "${res.restoredState || 'previous state'}".`,
+          text: `Undid your last administrative action — ${res.targetName} restored to "${res.restoredState || 'previous state'}".`,
         });
       }
     } finally {
@@ -372,6 +699,33 @@ export const AdminDashboard: React.FC = () => {
       onOpenNotificationsPage={() => setActiveTab('notifications')}
       onSelectNotification={handleOpenAdminNotification}
     >
+      {!dashboardReady ? (
+        <div
+          role="status"
+          className="fixnow-glass-card rounded-2xl p-8 flex items-center justify-center gap-3 text-sm text-slate-600"
+        >
+          <Loader2 className="w-5 h-5 animate-spin text-emerald-700" />
+          Loading administrator dashboard data…
+        </div>
+      ) : (
+      <>
+      {workspaceLoading && (
+        <div
+          role="status"
+          className="mb-5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 flex items-center gap-2"
+        >
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          Updating dashboard data. Existing figures remain visible until refresh completes.
+        </div>
+      )}
+      {pageError && (
+        <div role="alert" className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800 flex items-center justify-between gap-3">
+          <span>{pageError}</span>
+          <button type="button" onClick={() => setPageError(null)} className="font-semibold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
       {activeTab === 'overview' && (
         <div className="space-y-8">
           <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 px-0.5">
@@ -383,9 +737,26 @@ export const AdminDashboard: React.FC = () => {
                 FixNow Pakistan Analytics
               </h1>
             </div>
-            <p className="text-xs text-slate-600 tabular-nums">
-              Recorded Completed Volume: <span className="font-bold text-[#0D3B20]">{formatPKR(completedRevenue)}</span>
-            </p>
+            <div className="text-right">
+              <p className="text-xs text-slate-600 tabular-nums">
+                Recorded Completed Volume
+                {historyPage.hasMore ? ' (loaded records)' : ''}:{' '}
+                <span className="font-bold text-[#0D3B20]">{formatPKR(completedRevenue)}</span>
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {historyPage.loaded.toLocaleString()} of {historyPage.total.toLocaleString()} history records loaded
+              </p>
+              {historyPage.hasMore && (
+                <button
+                  type="button"
+                  disabled={pageBusy !== null}
+                  onClick={() => void loadMorePage('history')}
+                  className="text-[11px] font-semibold text-emerald-700 hover:underline disabled:opacity-60 mt-1"
+                >
+                  {pageBusy === 'history' ? 'Loading records…' : 'Load more history for total'}
+                </button>
+              )}
+            </div>
           </section>
 
           {renderFeedbackBanner()}
@@ -426,28 +797,39 @@ export const AdminDashboard: React.FC = () => {
             <div className="fixnow-glass-card rounded-2xl p-5">
               <p className="text-xs text-slate-600">Total Requests</p>
               <p className="font-display text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                {dbState.requests.length}
+                {requestPage.total}
               </p>
             </div>
             <div className="fixnow-glass-card rounded-2xl p-5">
-              <p className="text-xs text-slate-600">Active Requests</p>
+              <p className="text-xs text-slate-600">
+                {requestPage.hasMore ? 'Active in Loaded Requests' : 'Active Requests'}
+              </p>
               <p className="font-display text-2xl font-bold text-[#0B1B36] mt-1 tabular-nums">
                 {activeRequests.length}
               </p>
             </div>
             <div className="fixnow-glass-card rounded-2xl p-5">
-              <p className="text-xs text-slate-600">Completed Requests</p>
+              <p className="text-xs text-slate-600">
+                {requestPage.hasMore ? 'Completed in Loaded Requests' : 'Completed Requests'}
+              </p>
               <p className="font-display text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
                 {completedRequests.length}
               </p>
             </div>
             <div className="fixnow-glass-card rounded-2xl p-5">
-              <p className="text-xs text-slate-600">Urgent Requests</p>
+              <p className="text-xs text-slate-600">
+                {requestPage.hasMore ? 'Urgent in Loaded Requests' : 'Urgent Requests'}
+              </p>
               <p className="font-display text-2xl font-bold text-rose-700 mt-1 tabular-nums">
                 {urgentRequests.length}
               </p>
             </div>
           </section>
+          {requestPage.hasMore && (
+            <p className="text-[11px] text-amber-800 -mt-6">
+              Status counts and category percentages use {requestPage.loaded} of {requestPage.total} requests. Load more records in Request Monitor to extend these figures.
+            </p>
+          )}
 
           {/* Live System & Operational Alerts Overview */}
           <section className="fixnow-glass-card rounded-2xl p-6 space-y-4">
@@ -743,12 +1125,11 @@ export const AdminDashboard: React.FC = () => {
                   <span>Live Dispatch GPS Overview</span>
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500 font-normal mt-0.5">
-                  Real-time locations of registered technicians and active customer service requests.
+                  Current booking tracking with profile locations clearly identified as non-live fallbacks.
                 </p>
               </div>
               <span className="text-xs text-slate-500 tabular-nums">
-                {technicians.filter((t) => Boolean(t.location)).length} technician GPS ·{' '}
-                {activeRequests.filter((r) => Boolean(r.location)).length} active request GPS
+                {trackedLocationCount} tracking records · {staleTrackedLocationCount} stale
               </span>
             </div>
 
@@ -758,6 +1139,37 @@ export const AdminDashboard: React.FC = () => {
               emptyStateLabel="No live GPS pins shared by technicians or customers yet"
               focusKey="admin-overview-map"
             />
+
+            <div
+              role={trackingError ? 'alert' : 'status'}
+              className={`rounded-xl border px-3.5 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                trackingError
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
+              <span>
+                {trackingLoading
+                  ? 'Loading live tracking records…'
+                  : trackingConnection === 'connected'
+                    ? 'Realtime tracking connected.'
+                    : trackingConnection === 'polling'
+                      ? 'Realtime disconnected; periodic refresh remains active.'
+                      : trackingConnection === 'unavailable'
+                        ? 'Live tracking is unavailable.'
+                        : 'Connecting to live tracking…'}
+                {trackingError && trackingConnection !== 'polling' ? ` ${trackingError}` : ''}
+                {adminTrackingSnapshot?.limited
+                  ? ' Tracking results are limited to the first 500 rows per table.'
+                  : ''}
+              </span>
+              {adminTrackingSnapshot && (
+                <span className="shrink-0">
+                  {adminTrackingSnapshot.records.length - staleTrackedLocationCount} fresh ·{' '}
+                  {staleTrackedLocationCount} stale
+                </span>
+              )}
+            </div>
 
             <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
               <span className="inline-flex items-center gap-1.5">
@@ -806,7 +1218,7 @@ export const AdminDashboard: React.FC = () => {
                 Technician Verification & Directory
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
-                Verify credentials, reject unqualified applicants, suspend accounts, or reactivate technicians.
+                Review verification documents and manage active or suspended technician accounts.
               </p>
             </div>
 
@@ -816,40 +1228,58 @@ export const AdminDashboard: React.FC = () => {
                 <input
                   type="search"
                   value={techQuery}
-                  onChange={(e) => setTechQuery(e.target.value)}
-                  placeholder="Search technician..."
+                  onChange={(e) => {
+                    setTechQuery(e.target.value);
+                    resetTechnicianPaging();
+                  }}
+                  placeholder="Name, ID, email, phone, CNIC..."
+                  aria-label="Search technicians by name or identifier"
                   className="w-full h-10 pl-9 pr-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div className="inline-flex flex-wrap items-center gap-1 p-1 fixnow-glass-card rounded-xl w-full sm:w-auto">
-                {(['all', 'pending', 'verified', 'suspended', 'rejected'] as const).map((tab) => {
-                  const count =
-                    tab === 'all'
-                      ? technicians.length
-                      : technicians.filter((t) => t.verificationStatus === tab).length;
+                {(['all', 'pending', 'verified', 'rejected'] as const).map((tab) => {
                   return (
                     <button
                       key={tab}
                       type="button"
-                      onClick={() => setTechFilter(tab)}
+                      onClick={() => {
+                        setTechFilter(tab);
+                        resetTechnicianPaging();
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors min-h-[38px] inline-flex items-center justify-center text-center tabular-nums ${
                         techFilter === tab
                           ? 'bg-[#16803C] text-white shadow-xs'
                           : 'text-[#143321] hover:bg-[#DCFCE7]/60'
                       }`}
                     >
-                      {tab} ({count})
+                      {tab === 'all' ? 'All verification' : tab}
                     </button>
                   );
                 })}
               </div>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                Account
+                <select
+                  value={techAccountFilter}
+                  onChange={(event) => {
+                    setTechAccountFilter(event.target.value as 'all' | AccountStatus);
+                    resetTechnicianPaging();
+                  }}
+                  className="h-10 min-w-32 rounded-xl fixnow-glass-input px-3 text-xs text-[#143321] focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="all">All accounts</option>
+                  <option value="active">Active</option>
+                  <option value="suspended">Suspended</option>
+                </select>
+              </label>
             </div>
           </div>
 
           {renderFeedbackBanner()}
 
-          {/* Optional Reason Prompt Bar for Reject / Suspend */}
+          {/* Required audit reason for rejection and suspension */}
           {reasonTarget && (
             <div className="p-4 rounded-2xl fixnow-glass-card space-y-3">
               <div className="flex items-center justify-between">
@@ -860,7 +1290,10 @@ export const AdminDashboard: React.FC = () => {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setReasonTarget(null)}
+                  onClick={() => {
+                    setReasonTarget(null);
+                    setActionReason('');
+                  }}
                   className="text-xs text-slate-500 hover:text-slate-800"
                 >
                   Cancel
@@ -871,12 +1304,14 @@ export const AdminDashboard: React.FC = () => {
                   type="text"
                   value={actionReason}
                   onChange={(e) => setActionReason(e.target.value)}
-                  placeholder="Enter reason for audit log & technician notification (optional)"
+                  placeholder="Reason required for audit history and notification"
+                  aria-label="Reason for technician status change"
+                  required
                   className="flex-1 h-10 px-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
                 <button
                   type="button"
-                  disabled={adminActionBusy}
+                  disabled={adminActionBusy || !actionReason.trim()}
                   onClick={() =>
                     void handleTechAction(reasonTarget.techId, reasonTarget.actionType, actionReason)
                   }
@@ -901,14 +1336,21 @@ export const AdminDashboard: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-emerald-950/10 text-sm">
-                {filteredTechnicians.length === 0 ? (
+                {techPageLoading ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 px-5 text-center text-xs text-slate-500">
+                      <Loader2 className="w-5 h-5 animate-spin text-[#16803C] mx-auto mb-2" />
+                      Loading technician records…
+                    </td>
+                  </tr>
+                ) : techPageItems.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 px-5 text-center text-xs text-slate-500">
-                      No technicians match the selected filter.
+                      No technicians match the selected search and filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredTechnicians.map((tech) => (
+                  techPageItems.map((tech) => (
                     <tr key={tech.id} className="hover:bg-white/40">
                       <td className="py-3.5 px-5">
                         <div className="flex items-center gap-3">
@@ -920,6 +1362,10 @@ export const AdminDashboard: React.FC = () => {
                           <div>
                             <p className="font-semibold text-slate-900">{tech.fullName}</p>
                             <p className="text-xs text-slate-500">{tech.email}</p>
+                            <p className="text-[11px] text-slate-500">{tech.phone}</p>
+                            <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                              ID: {tech.id}
+                            </p>
                             <p className="text-[11px] font-mono text-slate-600 mt-0.5">
                               CNIC: {tech.cnicNumber || 'Not provided'}
                               {tech.cnicImage ? ' · Photo' : ''}
@@ -944,24 +1390,52 @@ export const AdminDashboard: React.FC = () => {
                             : 'No reviews'}
                         </p>
                       </td>
-                      <td className="py-3.5 px-5 text-xs font-semibold capitalize whitespace-nowrap">
-                        <span
-                          className={
-                            tech.verificationStatus === 'verified'
-                              ? 'text-emerald-700 inline-flex items-center gap-1'
-                              : tech.verificationStatus === 'pending'
-                                ? 'text-amber-700'
-                                : 'text-rose-700'
-                          }
-                        >
-                          {tech.verificationStatus === 'verified' && (
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                          )}
-                          {tech.verificationStatus}
-                        </span>
-                        <p className="text-[11px] font-normal text-slate-400 capitalize">
-                          {tech.availability}
-                        </p>
+                      <td className="py-3.5 px-5 text-xs whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1.5">
+                          <span
+                            className={`px-2 py-1 rounded-full text-[10px] font-bold capitalize inline-flex items-center gap-1 ${
+                              tech.verificationStatus === 'verified'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : tech.verificationStatus === 'pending'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+                            }`}
+                          >
+                            {tech.verificationStatus === 'verified' && (
+                              <ShieldCheck className="w-3 h-3" />
+                            )}
+                            Verification: {tech.verificationStatus}
+                          </span>
+                          <span
+                            className={`px-2 py-1 rounded-full text-[10px] font-bold capitalize ${
+                              tech.accountStatus === 'suspended'
+                                ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                                : 'bg-slate-50 text-slate-700 border border-slate-200'
+                            }`}
+                          >
+                            Account: {tech.accountStatus || 'active'}
+                          </span>
+                          <span
+                            className={`px-2 py-1 rounded-full text-[10px] font-semibold capitalize ${
+                              tech.accountStatus === 'active' &&
+                              tech.verificationStatus === 'verified' &&
+                              tech.availability === 'online'
+                                ? 'bg-emerald-50 text-emerald-800'
+                                : tech.accountStatus === 'active' &&
+                                    tech.verificationStatus === 'verified' &&
+                                    tech.availability === 'busy'
+                                  ? 'bg-amber-50 text-amber-800'
+                                  : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {tech.accountStatus === 'suspended' ||
+                            tech.verificationStatus !== 'verified'
+                              ? 'Offline'
+                              : tech.availability === 'online'
+                                ? 'Available'
+                                : tech.availability}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
@@ -1002,7 +1476,8 @@ export const AdminDashboard: React.FC = () => {
                             </>
                           )}
 
-                          {tech.verificationStatus === 'verified' && (
+                          {tech.verificationStatus === 'verified' &&
+                            tech.accountStatus !== 'suspended' && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1020,8 +1495,8 @@ export const AdminDashboard: React.FC = () => {
                             </button>
                           )}
 
-                          {(tech.verificationStatus === 'suspended' ||
-                            tech.verificationStatus === 'rejected') && (
+                          {tech.verificationStatus === 'verified' &&
+                            tech.accountStatus === 'suspended' && (
                             <button
                               type="button"
                               disabled={adminActionBusy}
@@ -1040,6 +1515,46 @@ export const AdminDashboard: React.FC = () => {
               </tbody>
             </table>
           </div>
+          {techPageError && (
+            <div
+              className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"
+              role="alert"
+            >
+              <span>{techPageError}</span>
+              <button
+                type="button"
+                disabled={techPageLoading}
+                onClick={() => setTechPageReload((version) => version + 1)}
+                className="font-semibold underline disabled:opacity-60"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              Page {techCursorHistory.length + 1} · {techPageItems.length} technician
+              {techPageItems.length === 1 ? '' : 's'} shown
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={techCursorHistory.length === 0 || techPageLoading}
+                onClick={handlePreviousTechnicianPage}
+                className="min-h-[40px] px-4 rounded-xl border border-[#16803C] bg-white text-[#0D3B20] hover:bg-[#DCFCE7] text-xs font-semibold disabled:opacity-50"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={!techPageHasMore || !techNextCursor || techPageLoading}
+                onClick={handleNextTechnicianPage}
+                className="min-h-[40px] px-4 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {techPageLoading ? 'Loading…' : 'Next'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1048,67 +1563,158 @@ export const AdminDashboard: React.FC = () => {
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-0.5">
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0D3B20]">
-                Service Request Monitor
+                Booking Management
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
-                Search, filter, and inspect every residential service request, estimate, and timeline.
+                Search booking references, review assignments and quotations, and use supported booking actions.
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Showing {requestItems.length} bookings on this page. Filters are applied to Appwrite booking records.
               </p>
             </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={requestQuery}
-                  onChange={(e) => setRequestQuery(e.target.value)}
-                  placeholder="Search ID, problem, area..."
-                  className="w-full h-10 pl-10 pr-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 fixnow-glass-card rounded-xl w-full sm:w-auto">
-                {(['all', 'active', 'urgent', 'completed', 'cancelled'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setRequestStatusFilter(tab)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors min-h-[38px] inline-flex items-center justify-center text-center ${
-                      requestStatusFilter === tab
-                        ? 'bg-[#16803C] text-white shadow-xs'
-                        : 'text-[#143321] hover:bg-[#DCFCE7]/60'
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <label className="relative block">
+              <span className="sr-only">Search booking reference</span>
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={requestQuery}
+                onChange={(event) => {
+                  setRequestQuery(event.target.value);
+                  resetBookingPaging();
+                }}
+                placeholder="Exact booking reference"
+                aria-label="Search by exact booking reference"
+                className="w-full h-11 pl-10 pr-3 rounded-xl fixnow-glass-input text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </label>
+
+            <label className="text-xs font-semibold text-slate-700">
+              <span className="sr-only">Filter by booking status</span>
+              <select
+                value={requestStatusFilter}
+                onChange={(event) => {
+                  setRequestStatusFilter(event.target.value as AdminBookingFilters['status']);
+                  resetBookingPaging();
+                }}
+                aria-label="Filter by booking status"
+                className="w-full h-11 rounded-xl fixnow-glass-input px-3 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active bookings</option>
+                <option value="urgent">Urgent bookings</option>
+                {[
+                  'submitted',
+                  'searching',
+                  'assigned',
+                  'travelling',
+                  'arrived',
+                  'estimate_submitted',
+                  'estimate_approved',
+                  'in_progress',
+                  'completed',
+                  'cancelled',
+                ].map((status) => (
+                  <option key={status} value={status}>
+                    {status.replace('_', ' ')}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="text-xs font-semibold text-slate-700">
+              <span className="sr-only">Filter by service category</span>
+              <select
+                value={requestCategoryFilter}
+                onChange={(event) => {
+                  setRequestCategoryFilter(event.target.value as 'all' | ServiceCategoryId);
+                  resetBookingPaging();
+                }}
+                aria-label="Filter by service category"
+                className="w-full h-11 rounded-xl fixnow-glass-input px-3 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="all">All service categories</option>
+                {HOME_SERVICE_CATEGORIES.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="text-xs font-semibold text-slate-700">
+              <span className="sr-only">Filter by assigned technician</span>
+              <select
+                value={requestTechnicianFilter}
+                onChange={(event) => {
+                  setRequestTechnicianFilter(event.target.value);
+                  resetBookingPaging();
+                }}
+                aria-label="Filter by assigned technician"
+                className="w-full h-11 rounded-xl fixnow-glass-input px-3 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="all">All assigned technicians</option>
+                {technicians.map((technician) => (
+                  <option key={technician.id} value={technician.id}>
+                    {technician.fullName} · {technician.verificationStatus} · {technician.availability}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {requestError && (
+            <div
+              role="alert"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"
+            >
+              <span>{requestError}</span>
+              <button
+                type="button"
+                onClick={() => setRequestReload((version) => version + 1)}
+                className="w-full sm:w-auto rounded-xl border border-rose-300 bg-white px-4 py-2 font-semibold"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {requestLimited && (
+            <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              This filtered page scanned the maximum 500 records. Continue with Next to search older bookings; no filtered total is implied.
+            </p>
+          )}
 
           <div className="fixnow-glass-card rounded-2xl overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-emerald-950/15 text-xs font-semibold text-slate-600">
-                  <th className="py-3.5 px-5">Request ID</th>
-                  <th className="py-3.5 px-5">Problem</th>
-                  <th className="py-3.5 px-5">Customer</th>
+                  <th className="py-3.5 px-5">Booking Reference</th>
+                  <th className="py-3.5 px-5">Service</th>
                   <th className="py-3.5 px-5">Area</th>
                   <th className="py-3.5 px-5">Priority</th>
                   <th className="py-3.5 px-5">Assigned Technician</th>
+                  <th className="py-3.5 px-5">Quotation</th>
                   <th className="py-3.5 px-5">Status</th>
                   <th className="py-3.5 px-5 text-right">Inspect</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-emerald-950/10 text-sm">
-                {filteredRequests.length === 0 ? (
+                {requestLoading ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 px-5 text-center text-xs text-slate-500">
+                      Loading booking records…
+                    </td>
+                  </tr>
+                ) : requestItems.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-8 px-5 text-center text-xs text-slate-500">
-                      No matching service requests found.
+                      {requestError ? 'Booking records could not be loaded.' : 'No matching bookings found.'}
                     </td>
                   </tr>
                 ) : (
-                  filteredRequests.map((req) => (
+                  requestItems.map((req) => (
                     <tr key={req.id} className="hover:bg-white/40">
                       <td className="py-3.5 px-5 font-mono text-xs font-semibold text-slate-800">
                         {req.id}
@@ -1117,7 +1723,6 @@ export const AdminDashboard: React.FC = () => {
                         <p className="font-semibold text-slate-900 text-xs">{req.problemName}</p>
                         <p className="text-[11px] text-slate-500 capitalize">{req.categoryId}</p>
                       </td>
-                      <td className="py-3.5 px-5 text-xs text-slate-700">{req.customerName}</td>
                       <td className="py-3.5 px-5 text-xs text-slate-600 whitespace-nowrap">
                         {req.area}
                       </td>
@@ -1129,13 +1734,16 @@ export const AdminDashboard: React.FC = () => {
                       <td className="py-3.5 px-5 text-xs text-slate-700">
                         {req.assignedTechnicianName || 'Unassigned'}
                       </td>
+                      <td className="py-3.5 px-5 text-xs text-slate-700 whitespace-nowrap">
+                        {req.agreedRate !== undefined ? formatPKR(req.agreedRate) : 'Pending'}
+                      </td>
                       <td className="py-3.5 px-5 text-xs capitalize font-medium text-emerald-700 whitespace-nowrap">
                         <div>{req.status.replace('_', ' ')}</div>
-                        {(req.review || dbState.reviews.find((r) => r.requestId === req.id)) && (
-                          <div className="text-[11px] text-amber-700 font-semibold tabular-nums mt-0.5">
-                            {(
-                              req.review ?? dbState.reviews.find((r) => r.requestId === req.id)
-                            )?.rating.toFixed(1)}{' '}
+                        {dbState.reviews.find((review) => review.requestId === req.id) && (
+                          <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-amber-700">
+                            {dbState.reviews
+                              .find((review) => review.requestId === req.id)
+                              ?.rating.toFixed(1)}{' '}
                             ★
                           </div>
                         )}
@@ -1156,6 +1764,33 @@ export const AdminDashboard: React.FC = () => {
               </tbody>
             </table>
           </div>
+          {(requestCursorHistory.length > 0 || requestHasMore) && !debouncedRequestQuery && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
+              <span>Results are cursor-paginated. Use the controls to browse matching bookings.</span>
+              <div className="flex gap-2">
+                {requestCursorHistory.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={requestLoading}
+                    onClick={handlePreviousBookingPage}
+                    className="px-4 py-2 rounded-xl border border-emerald-300 bg-white text-emerald-800 font-semibold disabled:opacity-60"
+                  >
+                    Previous
+                  </button>
+                )}
+                {requestHasMore && (
+              <button
+                type="button"
+                    disabled={requestLoading || !requestNextCursor}
+                    onClick={handleNextBookingPage}
+                className="px-4 py-2 rounded-xl border border-emerald-300 bg-white text-emerald-800 font-semibold disabled:opacity-60"
+              >
+                    {requestLoading ? 'Loading…' : 'Next'}
+              </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1189,6 +1824,28 @@ export const AdminDashboard: React.FC = () => {
               </button>
             )}
           </div>
+
+          {notificationError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"
+            >
+              <span>{notificationError}</span>
+              <button
+                type="button"
+                onClick={clearNotificationError}
+                className="font-semibold underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {notificationLoading && userNotifications.length > 0 && (
+            <p role="status" className="text-xs text-slate-500 inline-flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Refreshing administrator notifications…
+            </p>
+          )}
 
           <NotificationPushCard />
 
@@ -1249,7 +1906,12 @@ export const AdminDashboard: React.FC = () => {
             ))}
           </div>
 
-          {filteredAdminNotifications.length === 0 ? (
+          {notificationLoading && userNotifications.length === 0 ? (
+            <div role="status" className="fixnow-glass-card rounded-2xl p-10 text-center text-sm text-slate-600">
+              <Loader2 className="w-6 h-6 text-emerald-700 animate-spin mx-auto" />
+              <p className="mt-3">Loading administrator notifications…</p>
+            </div>
+          ) : filteredAdminNotifications.length === 0 ? (
             <div className="fixnow-glass-card rounded-2xl p-10 text-center">
               <Bell className="w-8 h-8 text-slate-400 mx-auto" />
               <p className="text-sm font-semibold text-slate-800 mt-3">No alerts in this filter</p>
@@ -1348,7 +2010,10 @@ export const AdminDashboard: React.FC = () => {
                 Administrative Action Log
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 font-normal mt-1">
-                Chronological audit trail of verification, rejection, suspension, and reactivation actions with one-click Undo.
+                Chronological audit trail of verification, rejection, suspension, and reactivation actions. Undo is scoped to your own most recent reversible action.
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Showing {adminActionPage.loaded.toLocaleString()} of {adminActionPage.total.toLocaleString()} action records.
               </p>
             </div>
 
@@ -1362,7 +2027,9 @@ export const AdminDashboard: React.FC = () => {
               <span>
                 {topUndoableAction
                   ? `Undo Last (${topUndoableAction.targetName})`
-                  : 'Nothing to Undo'}
+                  : adminActionPage.hasMore
+                    ? 'Load more to find your actions'
+                    : 'Nothing to Undo'}
               </span>
             </button>
           </div>
@@ -1418,6 +2085,16 @@ export const AdminDashboard: React.FC = () => {
               })
             )}
           </div>
+          {adminActionPage.hasMore && (
+            <button
+              type="button"
+              disabled={pageBusy !== null}
+              onClick={() => void loadMorePage('adminActions')}
+              className="px-4 py-2 rounded-xl border border-emerald-300 bg-white text-emerald-800 text-xs font-semibold disabled:opacity-60"
+            >
+              {pageBusy === 'adminActions' ? 'Loading actions…' : 'Load older actions'}
+            </button>
+          )}
         </div>
       )}
 
@@ -1438,7 +2115,8 @@ export const AdminDashboard: React.FC = () => {
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-emerald-700 capitalize">
-                    {inspectingTechnician.verificationStatus} · {inspectingTechnician.area}
+                    Verification: {inspectingTechnician.verificationStatus} · Account:{' '}
+                    {inspectingTechnician.accountStatus || 'active'} · {inspectingTechnician.area}
                   </p>
                   <h2 className="font-display text-lg font-semibold text-[#0B1B36] truncate">
                     {inspectingTechnician.fullName}
@@ -1612,7 +2290,8 @@ export const AdminDashboard: React.FC = () => {
                   </>
                 )}
 
-                {inspectingTechnician.verificationStatus === 'verified' && (
+                {inspectingTechnician.verificationStatus === 'verified' &&
+                  inspectingTechnician.accountStatus !== 'suspended' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1632,8 +2311,8 @@ export const AdminDashboard: React.FC = () => {
                   </button>
                 )}
 
-                {(inspectingTechnician.verificationStatus === 'suspended' ||
-                  inspectingTechnician.verificationStatus === 'rejected') && (
+                {inspectingTechnician.verificationStatus === 'verified' &&
+                  inspectingTechnician.accountStatus === 'suspended' && (
                   <button
                     type="button"
                     disabled={adminActionBusy}
@@ -1655,8 +2334,33 @@ export const AdminDashboard: React.FC = () => {
 
       <AdminRequestModal
         request={selectedRequest}
+        requestId={selectedRequestId}
+        loading={requestDetailLoading}
+        detailError={requestDetailError}
+        eligibleTechnicians={eligibleReassignmentTechnicians}
+        actionBusy={bookingActionBusy}
+        actionError={bookingActionError}
+        actionSuccess={bookingActionSuccess}
         onClose={() => setSelectedRequestId(null)}
+        onRetry={() => setRequestDetailReload((version) => version + 1)}
+        onCancel={(reason) => {
+          if (selectedRequestId) {
+            void handleAdminBookingAction('cancel', selectedRequestId, reason);
+          }
+        }}
+        onReassign={(technicianId, reason) => {
+          if (selectedRequestId) {
+            void handleAdminBookingAction(
+              'reassign',
+              selectedRequestId,
+              reason,
+              technicianId
+            );
+          }
+        }}
       />
+      </>
+      )}
     </AppShell>
   );
 };

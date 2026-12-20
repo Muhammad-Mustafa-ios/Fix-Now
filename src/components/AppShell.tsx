@@ -10,6 +10,8 @@ export interface NavDestination {
   id: string;
   label: string;
   icon: LucideIcon;
+  mobileLabel?: string;
+  badgeCount?: number;
 }
 
 interface AppShellProps {
@@ -40,14 +42,25 @@ export const AppShell: React.FC<AppShellProps> = ({
     userNotifications,
     unreadCount,
     logout,
+    workspaceLoading,
+    workspaceError,
+    notificationLoading,
+    notificationError,
+    clearNotificationError,
+    refreshState,
     markNotificationRead,
     markAllNotificationsRead,
     deleteNotification,
   } = useAuth();
   const [notifOpen, setNotifOpen] = useState(false);
 
-  const mobileNavItems = navItems.slice(0, 5);
-  const mobileGridClass = mobileNavItems.length >= 5 ? 'grid-cols-5' : 'grid-cols-4';
+  const mobileNavItems = navItems;
+  const mobileGridClass =
+    mobileNavItems.length >= 6
+      ? 'grid-cols-6'
+      : mobileNavItems.length >= 5
+        ? 'grid-cols-5'
+        : 'grid-cols-4';
 
   return (
     <div className="min-h-screen bg-transparent text-[#143321] flex">
@@ -64,7 +77,9 @@ export const AppShell: React.FC<AppShellProps> = ({
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeNavId === item.id;
-                const showBadge = item.id === 'notifications' && unreadCount > 0;
+                const badgeCount =
+                  item.id === 'notifications' ? unreadCount : item.badgeCount || 0;
+                const showBadge = badgeCount > 0;
                 return (
                   <button
                     key={item.id}
@@ -82,7 +97,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     </span>
                     {showBadge && (
                       <span className="px-1.5 py-0.5 rounded-full bg-white text-[#16803C] text-[10px] font-bold tabular-nums">
-                        {unreadCount}
+                        {badgeCount}
                       </span>
                     )}
                   </button>
@@ -173,6 +188,37 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* Scrollable Page Body */}
         <main className="flex-1 px-4 py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:px-8 lg:py-8 lg:pb-10 max-w-6xl w-full mx-auto">
+          {workspaceError && (
+            <div
+              role="alert"
+              className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"
+            >
+              <span>{workspaceError}</span>
+              <button
+                type="button"
+                disabled={workspaceLoading}
+                onClick={() => void refreshState()}
+                className="font-semibold underline disabled:opacity-60"
+              >
+                {workspaceLoading ? 'Retrying…' : 'Retry'}
+              </button>
+            </div>
+          )}
+          {notificationError && activeNavId !== 'notifications' && !notifOpen && (
+            <div
+              role="alert"
+              className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"
+            >
+              <span>{notificationError}</span>
+              <button
+                type="button"
+                onClick={clearNotificationError}
+                className="font-semibold underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {children}
         </main>
 
@@ -184,12 +230,15 @@ export const AppShell: React.FC<AppShellProps> = ({
           {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeNavId === item.id;
-            const showBadge = item.id === 'notifications' && unreadCount > 0;
+            const badgeCount =
+              item.id === 'notifications' ? unreadCount : item.badgeCount || 0;
+            const showBadge = badgeCount > 0;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onSelectNav(item.id)}
+                aria-label={item.label}
                 className={`relative flex flex-col items-center justify-center text-center min-h-[48px] px-1 rounded-xl transition-colors ${
                   active ? 'text-[#16803C]' : 'text-slate-500 hover:text-[#143321]'
                 }`}
@@ -198,12 +247,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <Icon className={`w-5 h-5 shrink-0 ${active ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
                   {showBadge && (
                     <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[#16803C] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                      {unreadCount}
+                      {badgeCount}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] sm:text-xs font-medium mt-1 truncate max-w-[68px]">
-                  {item.label}
+                <span className="text-[10px] sm:text-xs font-medium mt-1 truncate max-w-[68px]">
+                  {item.mobileLabel || item.label}
                 </span>
               </button>
             );
@@ -214,6 +263,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       <NotificationsDrawer
         open={notifOpen}
         notifications={userNotifications}
+        loading={notificationLoading}
+        error={notificationError}
+        onDismissError={clearNotificationError}
         onClose={() => setNotifOpen(false)}
         onMarkRead={markNotificationRead}
         onMarkAllRead={markAllNotificationsRead}

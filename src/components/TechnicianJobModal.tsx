@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Hammer,
+  Image,
   LocateFixed,
   MapPin,
   Navigation,
@@ -41,6 +42,18 @@ const PROGRESS_LABELS: Record<ServiceRequest['status'], string> = {
   cancelled: 'Cancelled',
 };
 
+function getSafeProblemPhotoUrl(value: string): string | null {
+  const source = value.trim();
+  if (/^data:image\/(?:jpeg|png|webp);base64,/i.test(source)) return source;
+
+  try {
+    const url = new URL(source);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
   request,
   defaultRate,
@@ -62,6 +75,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
   const [insightLoading, setInsightLoading] = useState(false);
   const [insightError, setInsightError] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
+  const [unavailablePhotoUrls, setUnavailablePhotoUrls] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     if (request) {
@@ -72,6 +86,7 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
       setFeedback(null);
       setAreaInsight(request.mapsGrounding ?? null);
       setInsightError(null);
+      setUnavailablePhotoUrls(new Set());
     }
   }, [request?.id, request?.agreedRate, defaultRate]);
 
@@ -265,6 +280,63 @@ export const TechnicianJobModal: React.FC<TechnicianJobModalProps> = ({
               </div>
             </div>
           </div>
+
+          {request.problemPhotos && request.problemPhotos.length > 0 && (
+            <section className="space-y-2.5" aria-labelledby="problem-photos-heading">
+              <div className="flex items-center gap-2">
+                <Image className="w-4 h-4 text-emerald-700" />
+                <h3
+                  id="problem-photos-heading"
+                  className="font-display text-sm sm:text-base font-semibold text-[#0B1B36]"
+                >
+                  Customer Problem Photos
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {request.problemPhotos.map((photoUrl, index) => {
+                  const safeUrl = getSafeProblemPhotoUrl(photoUrl);
+                  const unavailable = !safeUrl || unavailablePhotoUrls.has(photoUrl);
+                  return (
+                    <div
+                      key={`${index}-${photoUrl}`}
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-2"
+                    >
+                      {unavailable ? (
+                        <div
+                          role="img"
+                          aria-label={`Problem photo ${index + 1} is unavailable`}
+                          className="aspect-[4/3] rounded-lg bg-slate-100 flex items-center justify-center px-4 text-center text-xs text-slate-500"
+                        >
+                          This photo could not be loaded.
+                        </div>
+                      ) : (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open customer problem photo ${index + 1} at full size`}
+                          className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        >
+                          <img
+                            src={safeUrl}
+                            alt={`Customer problem photo ${index + 1}`}
+                            loading="lazy"
+                            onError={() =>
+                              setUnavailablePhotoUrls((current) => new Set(current).add(photoUrl))
+                            }
+                            className="w-full aspect-[4/3] object-contain rounded-lg bg-white"
+                          />
+                          <span className="block pt-1.5 text-center text-[11px] font-medium text-slate-600">
+                            Open full-size photo
+                          </span>
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* Live Route & Customer Pin Map */}
           <div className="space-y-2.5">

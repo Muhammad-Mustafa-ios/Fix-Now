@@ -340,27 +340,12 @@ export async function loadRegionalRoadGraph(forceReload = false): Promise<RoadGr
         headers: { Accept: 'application/json' },
       });
       const contentType = res.headers.get('content-type') || '';
-      if (res.status === 404 || res.status === 503 || !contentType.includes('application/json')) {
-        const body = contentType.includes('application/json')
-          ? ((await res.json().catch(() => ({}))) as { message?: string })
-          : {};
-        const result: RoadGraphLoadResult = {
-          status: 'awaiting_osm_import',
-          graph: null,
-          message:
-            body.message ||
-            'Regional OpenStreetMap road graph for Islamabad & Rawalpindi has not been imported yet.',
-        };
-        cachedLoadedResult = result;
-        return result;
-      }
-      if (!res.ok) {
-        const result: RoadGraphLoadResult = {
+      if (!contentType.includes('application/json')) {
+        return {
           status: 'error',
           graph: null,
-          message: `Failed to load road routing graph (HTTP ${res.status}).`,
+          message: `Routing graph endpoint returned a non-JSON response (HTTP ${res.status}).`,
         };
-        return result;
       }
 
       const payload = (await res.json()) as {
@@ -369,7 +354,7 @@ export async function loadRegionalRoadGraph(forceReload = false): Promise<RoadGr
         message?: string;
       };
 
-      if (payload.status === 'awaiting_osm_import' || !payload.graph) {
+      if (payload.status === 'awaiting_osm_import') {
         const result: RoadGraphLoadResult = {
           status: 'awaiting_osm_import',
           graph: null,
@@ -381,10 +366,34 @@ export async function loadRegionalRoadGraph(forceReload = false): Promise<RoadGr
         return result;
       }
 
+      if (!res.ok || payload.status === 'error') {
+        return {
+          status: 'error',
+          graph: null,
+          message: payload.message || `Failed to load road routing graph (HTTP ${res.status}).`,
+        };
+      }
+
+      if (!payload.graph) {
+        return {
+          status: 'error',
+          graph: null,
+          message: 'Routing graph endpoint returned no road graph.',
+        };
+      }
+
       const graph = RoadGraph.fromSerialized(payload.graph);
+      if (graph.vertexCount === 0 || graph.totalEdges === 0) {
+        return {
+          status: 'error',
+          graph: null,
+          message: 'The regional OpenStreetMap road graph is empty or invalid.',
+        };
+      }
+
       const result: RoadGraphLoadResult = {
-        status: graph.vertexCount > 0 && graph.totalEdges > 0 ? 'ready' : 'awaiting_osm_import',
-        graph: graph.vertexCount > 0 ? graph : null,
+        status: 'ready',
+        graph,
         region: graph.region,
         vertexCount: graph.vertexCount,
         edgeCount: graph.totalEdges,

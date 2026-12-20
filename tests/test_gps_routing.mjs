@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -10,7 +11,11 @@ import {
   isValidCoord,
   isWithinIslamabadRawalpindi,
 } from '../src/routing/haversine.ts';
-import { RoadGraph } from '../src/routing/roadGraph.ts';
+import {
+  loadRegionalRoadGraph,
+  resetCachedRoadGraph,
+  RoadGraph,
+} from '../src/routing/roadGraph.ts';
 import {
   aStarShortestPath,
   computeNavigationRoute,
@@ -21,6 +26,8 @@ import { computeRouteEta } from '../src/routing/etaEngine.ts';
 import { rankTechniciansWithMinHeap } from '../src/routing/technicianMatcher.ts';
 import {
   authorizeBookingTrackingAccess,
+  isAdminTrackingLocationStale,
+  mapAdminTrackingSnapshot,
   publishLiveLocation,
   publishRouteSession,
   stopLiveLocationSharing,
@@ -98,6 +105,43 @@ function buildTestIslamabadRawalpindiGraph() {
 
 async function run() {
   console.log('=== FixNow GPS, OSM & DSA Routing Test Suite ===');
+
+  assert.equal(isAdminTrackingLocationStale(1_000_000, 1_020_000), false);
+  assert.equal(isAdminTrackingLocationStale(1_000_000, 1_040_000), true);
+  const adminTracking = mapAdminTrackingSnapshot(
+    [
+      {
+        $id: 'loc-active',
+        requestId: 'request-active',
+        role: 'technician',
+        technicianId: 'technician-1',
+        latitude: 33.7,
+        longitude: 73.0,
+        recordedAt: new Date(1_000_000).toISOString(),
+        sharingActive: true,
+      },
+      {
+        $id: 'loc-stopped',
+        requestId: 'request-stopped',
+        role: 'technician',
+        technicianId: 'technician-2',
+        latitude: 33.7,
+        longitude: 73.0,
+        sharingActive: false,
+      },
+    ],
+    [
+      {
+        $id: 'route-active',
+        requestId: 'request-active',
+        trackingStatus: 'travelling',
+        updatedAt: new Date(1_000_000).toISOString(),
+      },
+    ]
+  );
+  assert.equal(adminTracking.records.length, 1);
+  assert.equal(adminTracking.records[0].routeSession?.trackingStatus, 'travelling');
+  console.log('0. Admin live-tracking freshness and mapping: OK');
 
   // 1 & 2. Coordinate validation & Islamabad/Rawalpindi bounds
   assert.equal(isValidCoordinatePair(33.7215, 73.0561), true, 'Valid F-7 coordinates accepted');
@@ -424,8 +468,8 @@ async function run() {
   console.log('13. MinHeap nearby technician ranking with OSM ETA: OK');
 
   // 14. Test OSM preprocessor CLI on isolated temp Overpass JSON fixture
-  const tmpIn = '/tmp/fixnow_test_osm_extract.json';
-  const tmpOut = '/tmp/fixnow_test_osm_graph.json';
+  const tmpIn = path.join(os.tmpdir(), `fixnow_test_osm_extract_${process.pid}.json`);
+  const tmpOut = path.join(os.tmpdir(), `fixnow_test_osm_graph_${process.pid}.json`);
   const osmExtract = {
     elements: [
       { type: 'node', id: 101, lat: 33.7215, lon: 73.0561 },
@@ -457,6 +501,43 @@ async function run() {
   fs.rmSync(tmpIn, { force: true });
   fs.rmSync(tmpOut, { force: true });
   console.log('14. Offline OSM preprocessor script & one-way preservation: OK');
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () =>
+      new Response('routing endpoint unavailable', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain' },
+      });
+    const invalidResponse = await loadRegionalRoadGraph(true);
+    assert.equal(invalidResponse.status, 'error');
+    assert.match(invalidResponse.message || '', /non-JSON response \(HTTP 503\)/);
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          status: 'awaiting_osm_import',
+          message: 'Regional graph fixture is not imported.',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const missingGraph = await loadRegionalRoadGraph(true);
+    assert.equal(missingGraph.status, 'awaiting_osm_import');
+    assert.match(missingGraph.message || '', /fixture is not imported/);
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ status: 'error', message: 'Graph fixture could not be parsed.' }),
+        { status: 500, headers: { 'Content-Type': 'application/json' } }
+      );
+    const graphFailure = await loadRegionalRoadGraph(true);
+    assert.equal(graphFailure.status, 'error');
+    assert.equal(graphFailure.message, 'Graph fixture could not be parsed.');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetCachedRoadGraph();
+  }
+  console.log('14b. OSM graph unavailable, invalid response & server error diagnostics: OK');
 
   // 15. Express API routing & two-way tracking endpoints verification
   const graphStatusRes = await fetch(`${BASE_URL}/api/routing/graph-status`);

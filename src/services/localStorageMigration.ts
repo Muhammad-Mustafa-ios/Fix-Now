@@ -1,9 +1,8 @@
-import { Permission, Query, Role } from 'appwrite';
+import { Query } from 'appwrite';
 import {
   APPWRITE_IDS,
   getTablesDB,
   isAppwriteConfigured,
-  makeAppwriteId,
 } from '../lib/appwrite';
 import {
   AppNotification,
@@ -14,7 +13,7 @@ import {
   ServiceRequest,
   ServiceReview,
 } from '../types/fixnow';
-import { toSafeErrorMessage } from './appwriteRepository';
+import { callOperationsFunction, toSafeErrorMessage } from './appwriteRepository';
 import { ensureUploadedImageUrl } from './appwriteStorage';
 
 export const LEGACY_STORE_KEY = 'fixnow_pk_live_store_v1';
@@ -286,8 +285,6 @@ export async function migrateLegacyLocalStorageToAppwrite(
   }
 
   try {
-    const tablesDB = getTablesDB();
-    const dbId = APPWRITE_IDS.databaseId;
     const inspection = await inspectLegacyLocalStorageForUser(currentUser);
     const store = readRawLegacyStore();
 
@@ -305,284 +302,94 @@ export async function migrateLegacyLocalStorageToAppwrite(
       ? legacyUsers.find((u) => u.id === inspection.matchedLegacyUser!.id)
       : undefined;
 
-    let profileUpdated = false;
-    let addressesCount = 0;
-    let requestsCount = 0;
-    const reviewsCount = 0;
-    const historyCount = 0;
-    let notificationsCount = 0;
-    let favoritesCount = 0;
-
-    // 1. Safe profile backfill (only missing fields; never touches role/email/password)
+    const profile: Record<string, unknown> = {};
     if (matchedUser) {
-      const profilePatch: Record<string, unknown> = {};
-      if (!currentUser.phone && matchedUser.phone) profilePatch.phone = matchedUser.phone;
-      if (!currentUser.area && matchedUser.area) profilePatch.area = matchedUser.area;
+      if (!currentUser.phone && matchedUser.phone) profile.phone = matchedUser.phone;
+      if (!currentUser.area && matchedUser.area) profile.area = matchedUser.area;
       if (!currentUser.profilePicture && matchedUser.profilePicture) {
         const avatarUrl = await ensureUploadedImageUrl(
           matchedUser.profilePicture,
           'avatar',
           currentUser.id
         );
-        if (avatarUrl) profilePatch.avatarUrl = avatarUrl;
+        if (avatarUrl) profile.profilePicture = avatarUrl;
       }
       if (!currentUser.location && matchedUser.location) {
-        profilePatch.locationJson = JSON.stringify(matchedUser.location);
+        profile.location = matchedUser.location;
       }
       if (
         currentUser.role === 'customer' &&
         !currentUser.addressLine &&
         (matchedUser as Customer).addressLine
       ) {
-        profilePatch.addressLine = (matchedUser as Customer).addressLine;
-      }
-      if (Object.keys(profilePatch).length > 0) {
-        profilePatch.updatedAt = new Date().toISOString();
-        await tablesDB.updateRow({
-          databaseId: dbId,
-          tableId: APPWRITE_IDS.tables.profiles,
-          rowId: makeAppwriteId('prf', currentUser.id),
-          data: profilePatch,
-        });
-        profileUpdated = true;
+        profile.addressLine = (matchedUser as Customer).addressLine;
       }
     }
 
-    // 2. Saved addresses (deduplicated per customer via compact deterministic ID)
-    if (
-      matchedUser &&
-      matchedUser.role === 'customer' &&
-      Array.isArray((matchedUser as Customer).savedAddresses)
-    ) {
-      const addrs = (matchedUser as Customer).savedAddresses!;
-      for (const addr of addrs) {
-        const migratedAddrId = makeAppwriteId('adr', `${currentUser.id}_${addr.id}`);
-        try {
-          await tablesDB.upsertRow({
-            databaseId: dbId,
-            tableId: APPWRITE_IDS.tables.customerAddresses,
-            rowId: migratedAddrId,
-            data: {
-              userId: currentUser.id,
-              title: addr.label || 'Other',
-              houseOrApartment: addr.houseOrApartment || '',
-              address: addr.streetAndArea || '',
-              city: addr.city || 'Islamabad',
-              instructions: addr.instructions ?? null,
-              fullAddressLine: addr.fullAddressLine || '',
-              latitude: addr.location?.lat ?? null,
-              longitude: addr.location?.lng ?? null,
-              isDefault: Boolean(addr.isDefault),
-              createdAt: addr.createdAt || new Date().toISOString(),
-            },
-            permissions: [
-              Permission.read(Role.user(currentUser.id)),
-              Permission.update(Role.user(currentUser.id)),
-              Permission.delete(Role.user(currentUser.id)),
-            ],
-          });
-          addressesCount += 1;
-        } catch {
-          // Skip duplicate or invalid legacy address
-        }
-      }
-    }
-
-    // 3. Favorite services merged into user_preferences
-    if (inspection.favoriteServiceIds.length > 0) {
-      const existingPrefRes = await tablesDB.listRows({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.userPreferences,
-        queries: [Query.equal('userId', currentUser.id), Query.limit(1)],
-      });
-      const existingPref = existingPrefRes.rows[0] as unknown as
-        | { favoriteServiceIds?: string[] }
-        | undefined;
-      const existingIds = Array.isArray(existingPref?.favoriteServiceIds)
-        ? existingPref.favoriteServiceIds
+    const addresses =
+      matchedUser?.role === 'customer' && Array.isArray((matchedUser as Customer).savedAddresses)
+        ? (matchedUser as Customer).savedAddresses!.map((address) => ({
+            id: address.id,
+            label: address.label,
+            houseOrApartment: address.houseOrApartment,
+            streetAndArea: address.streetAndArea,
+            city: address.city,
+            instructions: address.instructions,
+            location: address.location,
+            isDefault: address.isDefault,
+          }))
         : [];
-      const merged = Array.from(new Set([...existingIds, ...inspection.favoriteServiceIds]));
+    const requests =
+      matchedUser && Array.isArray(store?.requests)
+        ? store!.requests
+            .filter((request) => request.customerId === matchedUser.id)
+            .map((request) => ({
+              id: request.id,
+              categoryId: request.categoryId,
+              problemId: request.problemId,
+              problemName: request.problemName,
+              description: request.description,
+              area: request.area,
+              addressLine: request.addressLine,
+              addressLabel: request.addressLabel,
+              locationInstructions: request.locationInstructions,
+              location: request.location,
+              urgency: request.urgency,
+            }))
+        : [];
+    const notifications =
+      matchedUser && Array.isArray(store?.notifications)
+        ? store!.notifications
+            .filter((notification) => notification.userId === matchedUser.id)
+            .slice(0, 100)
+            .map((notification) => ({
+              id: notification.id,
+              title: notification.title,
+              message: notification.message,
+              read: notification.read,
+            }))
+        : [];
 
-      await tablesDB.upsertRow({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.userPreferences,
-        rowId: makeAppwriteId('prf', currentUser.id),
-        data: {
-          userId: currentUser.id,
-          favoriteServiceIds: merged,
-          updatedAt: new Date().toISOString(),
-        },
-        permissions: [
-          Permission.read(Role.user(currentUser.id)),
-          Permission.update(Role.user(currentUser.id)),
-          Permission.delete(Role.user(currentUser.id)),
-        ],
-      });
-      favoritesCount = inspection.favoriteServiceIds.length;
-    }
-
-    // 4. Customer-owned service requests (strict deduplication by customerId + legacyLocalId)
-    const legacyToCloudReqId = new Map<string, string>();
-    if (matchedUser && Array.isArray(store?.requests)) {
-      const ownedRequests = store!.requests.filter((r) => r.customerId === matchedUser.id);
-      for (const req of ownedRequests) {
-        const existingRes = await tablesDB.listRows({
-          databaseId: dbId,
-          tableId: APPWRITE_IDS.tables.serviceRequests,
-          queries: [
-            Query.equal('customerId', currentUser.id),
-            Query.equal('legacyLocalId', req.id),
-            Query.limit(1),
-          ],
-        });
-        if (existingRes.rows[0]?.$id) {
-          legacyToCloudReqId.set(req.id, existingRes.rows[0].$id);
-          continue;
-        }
-
-        const cloudReqId = makeAppwriteId('REQ', `${currentUser.id}_${req.id}`);
-        try {
-          const inserted = await tablesDB.createRow({
-            databaseId: dbId,
-            tableId: APPWRITE_IDS.tables.serviceRequests,
-            rowId: cloudReqId,
-            data: {
-              customerId: currentUser.id,
-              customerName: currentUser.fullName,
-              serviceCategory: req.categoryId,
-              problemId: req.problemId,
-              problemName: req.problemName,
-              description: req.description,
-              area: req.area,
-              serviceAddress: req.addressLine ?? null,
-              addressLabel: req.addressLabel ?? null,
-              locationInstructions: req.locationInstructions ?? null,
-              latitude: req.location?.lat ?? null,
-              longitude: req.location?.lng ?? null,
-              locationJson: req.location ? JSON.stringify(req.location) : null,
-              mapsGroundingJson: req.mapsGrounding ? JSON.stringify(req.mapsGrounding) : null,
-              urgency: req.urgency || 'normal',
-              preferredScheduleJson: req.preferredSchedule
-                ? JSON.stringify(req.preferredSchedule)
-                : null,
-              images: [],
-              matchingMode: req.matchingMode ?? 'broadcast',
-              status: req.status,
-              assignedTechnicianName: req.assignedTechnicianName ?? null,
-              customerProposedRate: req.customerProposedRate ?? null,
-              finalPrice: req.agreedRate ?? null,
-              offeredTechnicianIds: [],
-              rejectedTechnicianIds: [],
-              matchingCandidatesJson: req.matchingCandidates
-                ? JSON.stringify(req.matchingCandidates)
-                : null,
-              matchedBy: req.matchedBy ?? 'local_fallback',
-              estimateJson: req.estimate ? JSON.stringify(req.estimate) : null,
-              statusHistory: JSON.stringify(
-                Array.isArray(req.statusHistory) ? req.statusHistory : []
-              ),
-              legacyLocalId: req.id,
-              createdAt: req.createdAt || new Date().toISOString(),
-              updatedAt: req.updatedAt || new Date().toISOString(),
-            },
-            permissions: [
-              Permission.read(Role.user(currentUser.id)),
-              Permission.update(Role.user(currentUser.id)),
-              Permission.read(Role.label('admin')),
-            ],
-          });
-          legacyToCloudReqId.set(req.id, inserted.$id);
-          requestsCount += 1;
-        } catch {
-          // Skip invalid or already-inserted request
-        }
+    const response = await callOperationsFunction<LocalStorageMigrationResult>(
+      'migrate_legacy_data',
+      {
+        profile,
+        addresses,
+        requests,
+        notifications,
+        favoriteServiceIds: inspection.favoriteServiceIds,
+        legacyUserId: matchedUser?.id || `favorites-${currentUser.id}`,
       }
+    );
+    if (!response.ok || !response.migratedCounts) {
+      return {
+        ok: false,
+        verified: false,
+        migratedCounts: emptyCounts,
+        error: response.error || 'The server could not verify the migration.',
+      };
     }
-
-    // 5. Owned notifications
-    if (matchedUser && Array.isArray(store?.notifications)) {
-      const ownedNotifs = store!.notifications.filter((n) => n.userId === matchedUser.id);
-      for (const n of ownedNotifs.slice(0, 100)) {
-        try {
-          await tablesDB.upsertRow({
-            databaseId: dbId,
-            tableId: APPWRITE_IDS.tables.notifications,
-            rowId: makeAppwriteId('ntf', `${currentUser.id}_${n.id}`),
-            data: {
-              userId: currentUser.id,
-              targetRole: currentUser.role,
-              title: n.title,
-              message: n.message,
-              notificationType: n.type || 'info',
-              level: n.type || 'info',
-              category: n.category ?? null,
-              eventType: n.eventType ?? null,
-              relatedRequestId: (n.requestId && legacyToCloudReqId.get(n.requestId)) || null,
-              actionRoute: n.actionRoute ?? null,
-              dedupeKey: `mig:${matchedUser.id}:${n.id}`,
-              isRead: Boolean(n.read),
-              createdAt: n.createdAt || new Date().toISOString(),
-            },
-            permissions: [
-              Permission.read(Role.user(currentUser.id)),
-              Permission.update(Role.user(currentUser.id)),
-              Permission.delete(Role.user(currentUser.id)),
-            ],
-          });
-          notificationsCount += 1;
-        } catch {
-          // Skip duplicate notification
-        }
-      }
-    }
-
-    // 6. Write verification audit entry to local_migration_records
-    const summaryCounts = {
-      addresses: addressesCount,
-      requests: requestsCount,
-      reviews: reviewsCount,
-      history: historyCount,
-      notifications: notificationsCount,
-      favorites: favoritesCount,
-      profileUpdated,
-    };
-    const totalCount =
-      addressesCount +
-      requestsCount +
-      reviewsCount +
-      historyCount +
-      notificationsCount +
-      favoritesCount +
-      (profileUpdated ? 1 : 0);
-
-    if (matchedUser) {
-      await tablesDB.upsertRow({
-        databaseId: dbId,
-        tableId: APPWRITE_IDS.tables.localMigrationRecords,
-        rowId: makeAppwriteId('mig', `${currentUser.id}_${matchedUser.id}`),
-        data: {
-          userId: currentUser.id,
-          legacyUserId: matchedUser.id,
-          legacyEmail: matchedUser.email.trim().toLowerCase(),
-          migrationVersion: 'v1',
-          migratedRecordCount: totalCount,
-          migratedCountsJson: JSON.stringify(summaryCounts),
-          migrationStatus: 'completed',
-          completedAt: new Date().toISOString(),
-        },
-        permissions: [
-          Permission.read(Role.user(currentUser.id)),
-          Permission.update(Role.user(currentUser.id)),
-          Permission.read(Role.label('admin')),
-        ],
-      });
-    }
-
-    return {
-      ok: true,
-      verified: true,
-      migratedCounts: summaryCounts,
-    };
+    return response;
   } catch (err) {
     return {
       ok: false,

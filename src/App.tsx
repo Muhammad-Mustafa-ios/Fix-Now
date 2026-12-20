@@ -25,6 +25,9 @@ const FixNowRouter: React.FC = () => {
   const {
     currentUser,
     authLoading,
+    workspaceLoading,
+    workspaceError,
+    logout,
     passwordRecoveryMode,
     clearPasswordRecoveryMode,
     emailVerificationNotice,
@@ -51,6 +54,33 @@ const FixNowRouter: React.FC = () => {
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-[#143321]">
         <Loader2 className="w-8 h-8 text-[#16803C] animate-spin" />
         <p className="text-xs font-semibold text-slate-600">Restoring FixNow cloud session...</p>
+      </div>
+    );
+  }
+
+  if (workspaceError && !currentUser) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-5 text-[#143321]">
+        <p role="alert" className="max-w-md text-center text-sm text-rose-800">
+          {workspaceError}
+        </p>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            disabled={workspaceLoading}
+            onClick={() => void refreshState()}
+            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-semibold"
+          >
+            {workspaceLoading ? 'Retrying…' : 'Retry loading FixNow'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold"
+          >
+            Sign out
+          </button>
+        </div>
       </div>
     );
   }

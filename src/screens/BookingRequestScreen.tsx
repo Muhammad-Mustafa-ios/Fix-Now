@@ -9,9 +9,11 @@ import {
   ChevronRight,
   Home,
   MapPin,
+  Pencil,
   Plus,
   ShieldCheck,
   Star,
+  Trash2,
   UserCheck,
   Users,
   X,
@@ -26,6 +28,7 @@ import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { HOME_SERVICE_CATEGORIES } from '../data/servicesCatalog';
 import { reverseGeocodeAddress } from '../services/mapsGroundingClient';
+import { processImageUpload } from '../utils/imageUpload';
 import {
   Customer,
   CustomerAddress,
@@ -78,7 +81,7 @@ const SUPPORTED_CITIES = [
 function buildProfileFallbackAddress(customer: Customer): CustomerAddress | null {
   const area = customer.area?.trim() || '';
   const addressLine = customer.addressLine?.trim() || '';
-  if (!area && !addressLine) return null;
+  if (!addressLine) return null;
 
   const parts = area
     .split(',')
@@ -112,7 +115,13 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
   onCreatedAndTrack,
   onViewBookings,
 }) => {
-  const { currentUser, dbState, createServiceRequest, saveCustomerAddress } = useAuth();
+  const {
+    currentUser,
+    dbState,
+    createServiceRequest,
+    saveCustomerAddress,
+    deleteCustomerAddress,
+  } = useAuth();
   const customer = currentUser as Customer;
 
   // Service resolution from Page 04
@@ -208,8 +217,14 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
   const [newAddrStreet, setNewAddrStreet] = useState('');
   const [newAddrCity, setNewAddrCity] = useState('Lahore');
   const [newAddrCustomCity, setNewAddrCustomCity] = useState('');
+  const [newAddrInstructions, setNewAddrInstructions] = useState('');
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [deletingAddressId, setDeletingAddressId] = useState<string | null>(null);
   const [newAddrError, setNewAddrError] = useState<string | null>(null);
   const [savingAddress, setSavingAddress] = useState(false);
+  const [problemPhotos, setProblemPhotos] = useState<string[]>([]);
+  const [processingPhotos, setProcessingPhotos] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   const [techModalOpen, setTechModalOpen] = useState(false);
   const [matchingMode, setMatchingMode] = useState<'broadcast' | 'preferred'>(
@@ -276,8 +291,19 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
   // Progress indicator (Step 1 of 2 -> Step 2 of 2 once address is ready)
   const currentStep = activeAddress ? 2 : 1;
 
+  const resetAddressEditor = () => {
+    setEditingAddressId(null);
+    setNewAddrLabel('Home');
+    setNewAddrHouse('');
+    setNewAddrStreet('');
+    setNewAddrCity('Lahore');
+    setNewAddrCustomCity('');
+    setNewAddrInstructions('');
+  };
+
   const openAddressSheet = (mode: 'saved' | 'new') => {
     setNewAddrError(null);
+    if (mode === 'new') resetAddressEditor();
     setAddressModalTab(mode);
     setAddressModalOpen(true);
   };
@@ -304,12 +330,22 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
     setSavingAddress(true);
     try {
       const res = await saveCustomerAddress({
+        id: editingAddressId ?? undefined,
         label: newAddrLabel,
         houseOrApartment: newAddrHouse.trim(),
         streetAndArea: newAddrStreet.trim(),
         city: effectiveCity,
-        location: activeAddress?.location ?? customer.location,
-        makePrimary: savedAddresses.length === 0,
+        instructions: newAddrInstructions.trim() || undefined,
+        location:
+          (editingAddressId
+            ? savedAddresses.find((address) => address.id === editingAddressId)?.location
+            : activeAddress?.location) ?? customer.location,
+        makePrimary: editingAddressId
+          ? Boolean(
+              customer.savedAddresses?.find((address) => address.id === editingAddressId)
+                ?.isDefault
+            )
+          : !customer.savedAddresses?.length,
       });
 
       if (res.error) {
@@ -321,10 +357,79 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
         setNewAddrHouse('');
         setNewAddrStreet('');
         setNewAddrCustomCity('');
+        setNewAddrInstructions('');
+        setEditingAddressId(null);
         setAddressModalOpen(false);
       }
     } finally {
       setSavingAddress(false);
+    }
+  };
+
+  const handleEditAddress = (address: CustomerAddress) => {
+    setNewAddrError(null);
+    setEditingAddressId(address.id);
+    setSelectedAddressId(address.id);
+    setNewAddrLabel(
+      address.label === 'Home' || address.label === 'Work' || address.label === 'Other'
+        ? address.label
+        : 'Other'
+    );
+    setNewAddrHouse(address.houseOrApartment);
+    setNewAddrStreet(address.streetAndArea);
+    setNewAddrInstructions(address.instructions || '');
+    if (SUPPORTED_CITIES.includes(address.city)) {
+      setNewAddrCity(address.city);
+      setNewAddrCustomCity('');
+    } else {
+      setNewAddrCity('Other');
+      setNewAddrCustomCity(address.city);
+    }
+    setAddressModalTab('new');
+  };
+
+  const handleDeleteAddress = async (address: CustomerAddress) => {
+    if (!window.confirm(`Delete the saved ${address.label.toLowerCase()} address?`)) return;
+    setNewAddrError(null);
+    setDeletingAddressId(address.id);
+    try {
+      const result = await deleteCustomerAddress(address.id);
+      if (result.error) {
+        setNewAddrError(result.error);
+        return;
+      }
+      if (selectedAddressId === address.id) setSelectedAddressId('');
+      if (editingAddressId === address.id) setEditingAddressId(null);
+    } finally {
+      setDeletingAddressId(null);
+    }
+  };
+
+  const handleProblemPhotosChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value = '';
+    if (files.length === 0) return;
+
+    const availableSlots = Math.max(0, 4 - problemPhotos.length);
+    setPhotoError(
+      files.length > availableSlots ? 'You can attach up to four photos per booking.' : null
+    );
+    if (availableSlots === 0) return;
+
+    setProcessingPhotos(true);
+    const preparedPhotos: string[] = [];
+    try {
+      for (const file of files.slice(0, availableSlots)) {
+        const result = await processImageUpload(file, { maxDimension: 1440, quality: 0.8 });
+        if (result.error || !result.dataUrl) {
+          setPhotoError(result.error || 'Could not process the selected photo.');
+          continue;
+        }
+        preparedPhotos.push(result.dataUrl);
+      }
+      setProblemPhotos((current) => [...current, ...preparedPhotos].slice(0, 4));
+    } finally {
+      setProcessingPhotos(false);
     }
   };
 
@@ -364,6 +469,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
       urgency: 'normal',
       matchingMode,
       preferredTechnicianId: matchingMode === 'preferred' ? preferredTechId : undefined,
+      problemPhotos,
     });
 
     if (res.error) {
@@ -705,6 +811,67 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               )}
             </section>
 
+            {/* Optional issue photos */}
+            <section aria-label="Issue Photos" className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-sm sm:text-base font-semibold text-[#143321]">
+                    Issue Photos <span className="text-xs font-normal text-slate-500">(Optional)</span>
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Add up to four JPG, PNG, or WebP photos to help explain the problem.
+                  </p>
+                </div>
+                <label
+                  htmlFor="booking-problem-photos"
+                  className={`shrink-0 min-h-[40px] px-3 py-2 rounded-xl border border-[#16803C]/25 text-xs font-semibold text-[#16803C] inline-flex items-center cursor-pointer ${
+                    processingPhotos || problemPhotos.length >= 4
+                      ? 'opacity-60 pointer-events-none'
+                      : 'hover:bg-[#ECFDF3]'
+                  }`}
+                >
+                  {processingPhotos ? 'Preparing…' : 'Add Photos'}
+                </label>
+                <input
+                  id="booking-problem-photos"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={processingPhotos || problemPhotos.length >= 4}
+                  onChange={(event) => void handleProblemPhotosChange(event)}
+                  className="sr-only"
+                />
+              </div>
+              {photoError && (
+                <p role="alert" className="text-xs text-rose-700">
+                  {photoError}
+                </p>
+              )}
+              {problemPhotos.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {problemPhotos.map((photo, index) => (
+                    <div key={`${index}-${photo.slice(0, 24)}`} className="relative">
+                      <img
+                        src={photo}
+                        alt={`Selected issue photo ${index + 1}`}
+                        className="w-full aspect-square object-cover rounded-xl border border-slate-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProblemPhotos((current) => current.filter((_, itemIndex) => itemIndex !== index))
+                        }
+                        aria-label={`Remove issue photo ${index + 1}`}
+                        className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-white/95 text-rose-700 flex items-center justify-center shadow"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             {/* 4. Single Technician Selection Button */}
             <section aria-label="Choose Your Technician" className="space-y-2.5">
               <div className="flex items-center gap-2">
@@ -735,6 +902,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               <SlideToBookButton
                 label="Swipe to Book This Service"
                 onComplete={handleSlideBook}
+                disabled={processingPhotos}
               />
             </section>
           </div>
@@ -867,7 +1035,10 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
               <div className="px-5 pt-3 flex items-center gap-2 border-b border-slate-100 pb-3">
                 <button
                   type="button"
-                  onClick={() => setAddressModalTab('saved')}
+                  onClick={() => {
+                    setEditingAddressId(null);
+                    setAddressModalTab('saved');
+                  }}
                   className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold transition-colors ${
                     addressModalTab === 'saved'
                       ? 'bg-[#16803C] text-white'
@@ -878,7 +1049,11 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAddressModalTab('new')}
+                  onClick={() => {
+                    resetAddressEditor();
+                    setAddressModalTab('new');
+                    setNewAddrError(null);
+                  }}
                   className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     addressModalTab === 'new'
                       ? 'bg-[#16803C] text-white'
@@ -886,7 +1061,7 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add New Address</span>
+                  <span>{editingAddressId ? 'Edit Address' : 'Add New Address'}</span>
                 </button>
               </div>
             )}
@@ -894,51 +1069,110 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
             <div className="flex-1 overflow-y-auto p-5">
               {addressModalTab === 'saved' && savedAddresses.length > 0 ? (
                 <div className="space-y-2.5">
+                  {newAddrError && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                      <span>{newAddrError}</span>
+                    </div>
+                  )}
                   {savedAddresses.map((addr) => {
                     const isSelected = activeAddress?.id === addr.id;
+                    const isSavedAddress = Boolean(
+                      customer.savedAddresses?.some((saved) => saved.id === addr.id)
+                    );
                     return (
-                      <button
+                      <div
                         key={addr.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedAddressId(addr.id);
-                          setAddressModalOpen(false);
-                        }}
-                        className={`w-full p-4 rounded-2xl border text-left flex items-start justify-between gap-3 transition-colors ${
+                        className={`w-full p-3 rounded-2xl border transition-colors ${
                           isSelected
                             ? 'bg-[#ECFDF3]/60 border-[#16803C] ring-1 ring-[#16803C]/25'
                             : 'bg-white border-[#16803C]/15 hover:bg-[#F8F7F2]'
                         }`}
                       >
-                        <div className="flex items-start gap-3 min-w-0">
-                          <span className="w-10 h-10 rounded-xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center shrink-0">
-                            {addr.label.toLowerCase() === 'work' ? (
-                              <Building2 className="w-5 h-5" />
-                            ) : (
-                              <Home className="w-5 h-5" />
+                        <div className="flex items-start gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedAddressId(addr.id);
+                              setAddressModalOpen(false);
+                            }}
+                            className="flex-1 min-w-0 text-left flex items-start justify-between gap-3 p-1"
+                          >
+                            <span className="flex items-start gap-3 min-w-0">
+                              <span className="w-10 h-10 rounded-xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center shrink-0">
+                                {addr.label.toLowerCase() === 'work' ? (
+                                  <Building2 className="w-5 h-5" />
+                                ) : (
+                                  <Home className="w-5 h-5" />
+                                )}
+                              </span>
+                              <span className="min-w-0 space-y-0.5">
+                                <span className="block text-xs font-semibold text-[#16803C]">
+                                  {addr.label}
+                                </span>
+                                <span className="block text-sm font-bold text-[#143321] break-words">
+                                  {[addr.houseOrApartment, addr.streetAndArea]
+                                    .filter(Boolean)
+                                    .join(', ') || addr.fullAddressLine}
+                                </span>
+                                {addr.city && (
+                                  <span className="block text-xs text-slate-500">{addr.city}</span>
+                                )}
+                              </span>
+                            </span>
+                            {isSelected && (
+                              <CheckCircle2 className="w-5 h-5 text-[#16803C] shrink-0 mt-0.5" />
                             )}
-                          </span>
-                          <div className="min-w-0 space-y-0.5">
-                            <p className="text-xs font-semibold text-[#16803C]">{addr.label}</p>
-                            <p className="text-sm font-bold text-[#143321] break-words">
-                              {[addr.houseOrApartment, addr.streetAndArea]
-                                .filter(Boolean)
-                                .join(', ') || addr.fullAddressLine}
-                            </p>
-                            {addr.city && (
-                              <p className="text-xs text-slate-500">{addr.city}</p>
-                            )}
-                          </div>
+                          </button>
+                          {isSavedAddress && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleEditAddress(addr)}
+                                aria-label={`Edit ${addr.label} address`}
+                                className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-[#16803C] hover:bg-[#ECFDF3]"
+                              >
+                                <Pencil className="w-3.5 h-3.5 inline mr-1" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteAddress(addr)}
+                                disabled={deletingAddressId === addr.id}
+                                aria-label={`Delete ${addr.label} address`}
+                                className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 inline mr-1" />
+                                {deletingAddressId === addr.id ? 'Deleting…' : 'Delete'}
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        {isSelected && (
-                          <CheckCircle2 className="w-5 h-5 text-[#16803C] shrink-0 mt-0.5" />
-                        )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
               ) : (
                 <form onSubmit={handleSaveNewAddress} className="space-y-4">
+                  {editingAddressId && (
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm font-semibold text-[#143321]">Edit Saved Address</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingAddressId(null);
+                          setAddressModalTab('saved');
+                          setNewAddrError(null);
+                        }}
+                        className="text-xs font-semibold text-slate-600 hover:text-[#16803C]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#143321]">Address Label</span>
                     <div className="flex items-center gap-1.5">
@@ -1043,12 +1277,35 @@ export const BookingRequestScreen: React.FC<BookingRequestScreenProps> = ({
                     </div>
                   )}
 
+                  <div>
+                    <label
+                      htmlFor="modal-addr-instructions"
+                      className="block text-xs font-semibold text-[#143321] mb-1.5"
+                    >
+                      Delivery / Access Instructions (Optional)
+                    </label>
+                    <textarea
+                      id="modal-addr-instructions"
+                      value={newAddrInstructions}
+                      onChange={(e) => setNewAddrInstructions(e.target.value)}
+                      rows={2}
+                      maxLength={500}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#16803C]/20 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#16803C]/30 focus:border-[#16803C]"
+                    />
+                  </div>
+
                   <button
                     type="submit"
                     disabled={savingAddress}
                     className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#16803C] hover:bg-[#11662F] disabled:opacity-60 text-white text-sm font-semibold transition-colors"
                   >
-                    {savingAddress ? 'Saving Address...' : 'Save & Use Address'}
+                    {savingAddress
+                      ? editingAddressId
+                        ? 'Saving Changes...'
+                        : 'Saving Address...'
+                      : editingAddressId
+                        ? 'Save Changes'
+                        : 'Save & Use Address'}
                   </button>
                 </form>
               )}

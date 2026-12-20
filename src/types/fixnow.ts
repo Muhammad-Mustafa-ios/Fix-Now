@@ -8,6 +8,8 @@ export type ServiceCategoryId = 'electrical' | 'plumbing' | 'appliance' | 'carpe
 
 export type AvailabilityStatus = 'online' | 'busy' | 'offline';
 
+export type AccountStatus = 'active' | 'suspended';
+
 export type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'suspended';
 
 export type UrgencyLevel = 'normal' | 'urgent';
@@ -57,6 +59,7 @@ export interface User {
   profilePicture?: string;
   location?: GeoLocation;
   createdAt: string;
+  accountStatus?: AccountStatus;
 }
 
 export interface CustomerAddress {
@@ -221,6 +224,32 @@ export interface ServiceRequest {
   updatedAt: string;
 }
 
+export interface AdminBookingSummary {
+  id: string;
+  categoryId: ServiceCategoryId;
+  problemName: string;
+  area: string;
+  urgency: UrgencyLevel;
+  status: RequestStatus;
+  assignedTechnicianId?: string;
+  assignedTechnicianName?: string;
+  agreedRate?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminBookingDetails extends AdminBookingSummary {
+  customerName: string;
+  description: string;
+  customerProposedRate?: number;
+  estimate?: ServiceEstimate;
+  statusHistory: StatusTimestamp[];
+  assignments: JobAssignment[];
+  matchingCandidates?: MatchingCandidate[];
+  review?: ServiceReview;
+  assignmentsLimited?: boolean;
+}
+
 export interface ServiceReview {
   id: string;
   requestId: string;
@@ -273,6 +302,7 @@ export type NotificationEventType =
   | 'admin_new_technician'
   | 'admin_booking_cancelled'
   | 'admin_reported_problem'
+  | 'conversation_message'
   | 'admin_system_event';
 
 export type NotificationActionRoute =
@@ -299,6 +329,7 @@ export interface AppNotification {
   category?: NotificationCategory;
   eventType?: NotificationEventType;
   requestId?: string;
+  conversationId?: string;
   assignmentId?: string;
   actionRoute?: NotificationActionRoute;
   dedupeKey?: string;
@@ -337,7 +368,13 @@ export interface ServiceHistoryRecord {
 export interface AdminActionRecord {
   id: string;
   adminId: string;
-  actionType: 'verify_technician' | 'reject_technician' | 'suspend_technician' | 'reactivate_technician';
+  actionType:
+    | 'verify_technician'
+    | 'reject_technician'
+    | 'suspend_technician'
+    | 'reactivate_technician'
+    | 'cancel_booking'
+    | 'reassign_booking';
   targetId: string;
   targetName: string;
   summary: string;
@@ -384,7 +421,7 @@ export interface RouteSessionRecord {
   routeVersion: number;
   algorithm?: 'astar' | 'dijkstra';
   polylineCoords?: Array<{ lat: number; lng: number }>;
-  graphStatus?: 'ready' | 'awaiting_osm_import' | 'no_valid_route';
+  graphStatus?: 'ready' | 'awaiting_osm_import' | 'no_valid_route' | 'error';
   note?: string;
 }
 
@@ -408,6 +445,7 @@ export type TechnicianTab =
   | 'dashboard'
   | 'offers'
   | 'active'
+  | 'messages'
   | 'navigate'
   | 'notifications'
   | 'profile';

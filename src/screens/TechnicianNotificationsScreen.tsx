@@ -11,6 +11,9 @@ import {
 interface TechnicianNotificationsScreenProps {
   notifications: AppNotification[];
   unreadCount: number;
+  loading: boolean;
+  error: string | null;
+  onDismissError: () => void;
   onMarkRead: (id: string) => void | Promise<void>;
   onMarkAllRead: () => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
@@ -22,6 +25,9 @@ type NotificationFilter = 'all' | 'unread' | 'bookings';
 export const TechnicianNotificationsScreen: React.FC<TechnicianNotificationsScreenProps> = ({
   notifications,
   unreadCount,
+  loading,
+  error,
+  onDismissError,
   onMarkRead,
   onMarkAllRead,
   onDelete,
@@ -73,6 +79,24 @@ export const TechnicianNotificationsScreen: React.FC<TechnicianNotificationsScre
 
       <NotificationPushCard />
 
+      {loading && (
+        <p role="status" className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-xs text-slate-600">
+          Loading notifications…
+        </p>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-3 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>{error}</span>
+          <button type="button" onClick={onDismissError} className="font-semibold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Filter Tabs: All / Unread / Bookings */}
       <div
         role="tablist"
@@ -106,7 +130,7 @@ export const TechnicianNotificationsScreen: React.FC<TechnicianNotificationsScre
         })}
       </div>
 
-      {filtered.length === 0 ? (
+      {!loading && !error && filtered.length === 0 ? (
         <div className="fixnow-glass-card rounded-2xl p-10 text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#ECFDF3] text-[#16803C] flex items-center justify-center mx-auto">
             <Bell className="w-6 h-6" />
@@ -118,7 +142,7 @@ export const TechnicianNotificationsScreen: React.FC<TechnicianNotificationsScre
             Nearby job requests, quotation acceptances, customer counter-offers, cancellations, and upcoming appointment reminders will appear here immediately.
           </p>
         </div>
-      ) : (
+      ) : filtered.length > 0 ? (
         <div className="space-y-2.5">
           {filtered.map((item) => {
             const visual = getNotificationVisualStyle(item);
@@ -215,7 +239,7 @@ export const TechnicianNotificationsScreen: React.FC<TechnicianNotificationsScre
             );
           })}
         </div>
-      )}
+      ) : null}
     </div>
   );
 };

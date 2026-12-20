@@ -95,6 +95,8 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
   const [routeEtaMinutes, setRouteEtaMinutes] = useState<number | null>(null);
   const [etaDisclaimer, setEtaDisclaimer] = useState<string>('');
   const [routeVersion, setRouteVersion] = useState(1);
+  const [graphMessage, setGraphMessage] = useState<string | null>(null);
+  const [trackingError, setTrackingError] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [advancingStatus, setAdvancingStatus] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
@@ -109,6 +111,14 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
       if (!active) return;
       setGraphStatus(res.status);
       setRoadGraph(res.graph);
+      setGraphMessage(res.message ?? null);
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setGraphStatus('error');
+      setRoadGraph(null);
+      setGraphMessage(
+        error instanceof Error ? error.message : 'Could not load the regional road graph.'
+      );
     });
     return () => {
       active = false;
@@ -125,6 +135,7 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
       onUpdate: (data) => {
         setLiveLocations(data.liveLocations);
       },
+      onError: setTrackingError,
     });
     return unsubscribe;
   }, [request?.id, request?.customerId, request?.assignedTechnicianId, request?.status, technician.id]);
@@ -141,7 +152,11 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
         recentSpeedsRef.current = [...recentSpeedsRef.current.slice(-4), loc.speedKmh];
       }
 
-      updateLocation(loc);
+      void updateLocation(loc).then((result) => {
+        if (result.error) setTrackingError(`Could not save your GPS location: ${result.error}`);
+      }).catch(() => {
+        setTrackingError('Could not save your GPS location.');
+      });
       void publishLiveLocation({
         booking: request,
         actorId: technician.id,
@@ -153,6 +168,12 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
           speed: loc.speedKmh ?? null,
           heading: loc.headingDeg ?? null,
         },
+      }).then((result) => {
+        if (!result.ok) {
+          setTrackingError(result.error || 'Could not publish your live GPS location.');
+        }
+      }).catch(() => {
+        setTrackingError('Could not publish your live GPS location.');
       });
     },
   });
@@ -171,7 +192,9 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
           actorId: technician.id,
           actorRole: 'technician',
           finalStatus: request.status === 'cancelled' ? 'cancelled' : 'completed',
-        });
+        }).then((result) => {
+          if (!result.ok) setTrackingError(result.error || 'Could not stop live GPS sharing.');
+        }).catch(() => setTrackingError('Could not stop live GPS sharing.'));
       }
       return;
     }
@@ -183,7 +206,9 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
         actorId: technician.id,
         actorRole: 'technician',
         finalStatus: 'paused',
-      });
+      }).then((result) => {
+        if (!result.ok) setTrackingError(result.error || 'Could not pause live GPS sharing.');
+      }).catch(() => setTrackingError('Could not pause live GPS sharing.'));
       return;
     }
 
@@ -280,13 +305,19 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
             polylineCoords: result.coordinates,
             graphStatus: 'ready',
           },
-        });
+        }).then((publishResult) => {
+          if (!publishResult.ok) {
+            setTrackingError(
+              publishResult.error || 'Could not publish the road route to live tracking.'
+            );
+          }
+        }).catch(() => setTrackingError('Could not publish the road route to live tracking.'));
       }
       return;
     }
 
     // Even when regional OSM graph awaits import, publish honest straight-line distance update
-    if (!roadGraph && now - lastRecalcAtRef.current >= 5000) {
+    if (!roadGraph && graphStatus !== 'loading' && now - lastRecalcAtRef.current >= 5000) {
       lastRecalcAtRef.current = now;
       const straightMeters = Math.round(calculateHaversineMeters(technicianPin, customerPin));
       setRouteDistanceMeters(straightMeters);
@@ -307,13 +338,20 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
                 : 'idle',
           routeVersion,
           algorithm,
-          graphStatus: 'awaiting_osm_import',
+          graphStatus: graphStatus === 'error' ? 'error' : 'awaiting_osm_import',
         },
-      });
+      }).then((publishResult) => {
+        if (!publishResult.ok) {
+          setTrackingError(
+            publishResult.error || 'Could not publish the fallback tracking distance.'
+          );
+        }
+      }).catch(() => setTrackingError('Could not publish the fallback tracking distance.'));
     }
   }, [
     algorithm,
     customerPin,
+    graphStatus,
     isBookingActive,
     paused,
     request,
@@ -445,6 +483,7 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
   const directDistanceMeters =
     routeDistanceMeters ??
     (technicianPin && customerPin ? Math.round(calculateHaversineMeters(technicianPin, customerPin)) : null);
+  const hasRoadBasedRoute = graphStatus === 'ready' && routePolyline.length >= 2;
 
   return (
     <div className="min-h-screen bg-transparent text-[#143321] flex flex-col">
@@ -490,7 +529,11 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
                 : 'bg-rose-50 border-rose-200 text-rose-800'
             }`}
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#16803C]" />
+            {actionFeedback.ok ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#16803C]" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+            )}
             <span>{actionFeedback.text}</span>
           </div>
         )}
@@ -603,9 +646,37 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
             </p>
           )}
 
+          {trackingError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-800 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>{trackingError}</span>
+              <button
+                type="button"
+                onClick={() => setTrackingError(null)}
+                className="font-semibold underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {graphStatus === 'awaiting_osm_import' && (
-            <p className="text-[11px] text-slate-700 fixnow-glass-card rounded-xl px-3 py-2">
-              Awaiting Islamabad/Rawalpindi OpenStreetMap road extract import for street-level routing. Straight-line GPS separation and live technician broadcast remain active.
+            <p role="status" className="text-[11px] text-slate-700 fixnow-glass-card rounded-xl px-3 py-2">
+              {graphMessage || 'Regional OpenStreetMap road data is not available yet.'} Showing straight-line GPS separation; live technician broadcast remains active.
+            </p>
+          )}
+
+          {graphStatus === 'error' && (
+            <p role="alert" className="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              Road routing is unavailable: {graphMessage || 'The regional OpenStreetMap graph could not be loaded.'} Showing straight-line GPS separation; live technician broadcast remains active.
+            </p>
+          )}
+
+          {graphStatus === 'ready' && !hasRoadBasedRoute && (
+            <p role="status" className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+              No road path is available between these locations. The distance below is straight-line GPS separation.
             </p>
           )}
         </section>
@@ -617,7 +688,9 @@ export const TechnicianNavigationScreen: React.FC<TechnicianNavigationScreenProp
               <Navigation className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-medium text-slate-600 truncate">Distance Remaining</p>
+              <p className="text-[11px] font-medium text-slate-600 truncate">
+                {hasRoadBasedRoute ? 'Road Route Distance' : 'Straight-Line GPS Distance'}
+              </p>
               <p className="font-display text-base font-bold text-[#143321] tabular-nums">
                 {typeof directDistanceMeters === 'number'
                   ? formatDistanceKm(directDistanceMeters / 1000)

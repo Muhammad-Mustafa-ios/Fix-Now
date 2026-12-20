@@ -12,6 +12,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { BookingConversationModal } from './BookingConversationModal';
 import { GpsMapMarkerItem, LiveGpsMap } from './LiveGpsMap';
 import { MapsGroundingPanel } from './MapsGroundingPanel';
 import { TechnicianReviewCard } from './TechnicianReviewCard';
@@ -75,6 +76,7 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [submittingAction, setSubmittingAction] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
 
   const assignedTechnician = useMemo(() => {
     if (!request?.assignedTechnicianId) return null;
@@ -913,18 +915,32 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
 
           {/* Actions Footer */}
           <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-            {currentUser && (currentUser.id === request.customerId || currentUser.id === request.assignedTechnicianId) ? (
-              <button
-                type="button"
-                onClick={() => setReportOpen((v) => !v)}
-                className="w-full sm:w-auto px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center gap-1.5"
-              >
-                <Flag className="w-3.5 h-3.5 shrink-0" />
-                <span>Report Issue</span>
-              </button>
-            ) : (
-              <span />
-            )}
+            <div className="flex flex-col sm:flex-row gap-2">
+              {currentUser?.role === 'customer' &&
+                currentUser.id === request.customerId &&
+                request.assignedTechnicianId && (
+                  <button
+                    type="button"
+                    onClick={() => setChatOpen(true)}
+                    className="w-full sm:w-auto px-3.5 py-2.5 rounded-xl bg-[#16803C] hover:bg-[#11662F] text-white text-xs font-semibold min-h-[44px] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                    <span>Message Technician</span>
+                  </button>
+                )}
+              {currentUser &&
+                (currentUser.id === request.customerId ||
+                  currentUser.id === request.assignedTechnicianId) && (
+                  <button
+                    type="button"
+                    onClick={() => setReportOpen((v) => !v)}
+                    className="w-full sm:w-auto px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold min-h-[44px] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Flag className="w-3.5 h-3.5 shrink-0" />
+                    <span>Report Issue</span>
+                  </button>
+                )}
+            </div>
 
             <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
               {canCancel && (
@@ -948,6 +964,17 @@ export const RequestTrackerModal: React.FC<RequestTrackerModalProps> = ({
           </div>
         </div>
       </div>
+      {chatOpen &&
+        currentUser?.role === 'customer' &&
+        currentUser.id === request.customerId &&
+        request.assignedTechnicianId && (
+          <BookingConversationModal
+            booking={request}
+            viewerRole="customer"
+            contactPhone={assignedTechnician?.phone}
+            onClose={() => setChatOpen(false)}
+          />
+        )}
     </div>
   );
 };
